@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lets-go-home-v1.00-r10';
+const CACHE_NAME = 'lets-go-home-v1.00-r15';
 const ASSETS = [
   './',
   './index.html',

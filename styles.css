@@ -1,5 +1,6 @@
 :root,
 :root[data-theme="navy"] {
+  color-scheme: light dark;
   --outer-bg: #071029;
   --bg-top: #0b1636;
   --bg-mid-1: #12285a;
@@ -128,6 +129,7 @@
 
 /* Clean Light (Sky White) */
 :root[data-theme="light"] {
+  color-scheme: only light;
   --outer-bg: #d4e1f4;
   --bg-top: #e4eefb;
   --bg-mid-1: #eaf2fc;
@@ -162,6 +164,7 @@
 
 /* Pure Snow (Minimal Pure White) */
 :root[data-theme="snow"] {
+  color-scheme: only light;
   --outer-bg: #dde1e7;
   --bg-top: #eef0f4;
   --bg-mid-1: #f1f3f6;
@@ -196,6 +199,7 @@
 
 /* Warm Cream (Cozy Ivory White) */
 :root[data-theme="cream"] {
+  color-scheme: only light;
   --outer-bg: #e4d9c6;
   --bg-top: #f4ecde;
   --bg-mid-1: #f6efe2;
@@ -230,6 +234,7 @@
 
 /* Blossom White (Pastel Rose White) */
 :root[data-theme="rose"] {
+  color-scheme: only light;
   --outer-bg: #edd3df;
   --bg-top: #fae9f0;
   --bg-mid-1: #fbedf3;
@@ -312,35 +317,35 @@ html, body {
 
 /* Card 1: Header */
 .app-header {
-  padding: 14px 14px 14px;
+  padding: 12px 14px 14px;
 }
 
-.header-top-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.header-utility-row {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 14px;
+  justify-content: space-between;
+  margin-bottom: 6px;
 }
 
 .header-left-group {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .app-title {
   text-align: center;
-  font-size: 1.04rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
-  white-space: nowrap;
+  margin: 0 0 12px;
+  line-height: 1.2;
 }
 
 .icon-btn {
-  width: 31px;
-  height: 31px;
+  width: 33px;
+  height: 33px;
   border-radius: 50%;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.08);
@@ -1156,41 +1161,48 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   background: var(--surface-bar);
-  padding: 9px 16px;
+  padding: 12px 14px;
   margin-bottom: 12px;
 }
 
 .divider-title-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .section-title {
-  font-size: 0.92rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-size: 1.03rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .scope-badge {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.16);
   color: #eaf5ff;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .mini-reset-btn {
   border: 1px solid rgba(255, 255, 255, 0.26);
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  padding: 3px 9px;
+  padding: 3px 8px;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .info-card-body {
@@ -1245,6 +1257,111 @@ html, body {
 .stat-sub {
   font-size: 0.7rem;
   color: var(--text-muted);
+}
+
+/* Annual Leave Row (총 연차 / 사용 연차 / 잔여 연차) */
+.annual-leave-card {
+  background: var(--stat-card-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.annual-leave-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.annual-leave-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.annual-leave-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.annual-leave-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.leave-stat-box {
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.leave-input-box {
+  cursor: text;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.leave-input-box:focus-within {
+  border-color: var(--accent-primary);
+  background: rgba(43, 198, 224, 0.12);
+}
+
+.leave-stat-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.leave-inline-input-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+}
+
+.leave-inline-input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 800;
+  font-family: inherit;
+}
+
+.leave-unit {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.leave-stat-value {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.leave-stat-box.is-leave-ok .leave-stat-value {
+  color: #12cf7c;
+}
+
+.leave-stat-box.is-leave-zero .leave-stat-value {
+  color: #ff9f1a;
+}
+
+.leave-stat-box.is-leave-over .leave-stat-value {
+  color: #ff4778;
 }
 
 /* Daily Highlight Card (Echoing reference bottom list cards) */
@@ -1457,6 +1574,9 @@ html, body {
 .exited-screen {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
   z-index: 2500;
   background: var(--outer-bg);
   display: flex;
@@ -1864,8 +1984,40 @@ html, body {
 }
 
 /* Light Color Mode Shared Overrides (Applies to light, snow, cream, rose) */
+:root[data-color-mode="light"] {
+  color-scheme: only light !important;
+  forced-color-adjust: none;
+}
+
+:root[data-color-mode="light"] body {
+  color-scheme: only light !important;
+  background-color: var(--outer-bg) !important;
+}
+
 :root[data-color-mode="light"] .app-shell {
+  color-scheme: only light !important;
+  background-color: var(--bg-top) !important;
   box-shadow: 0 18px 48px rgba(16, 33, 63, 0.14);
+}
+
+:root[data-color-mode="light"] .section-card {
+  background-color: var(--main-card-bg) !important;
+}
+
+:root[data-color-mode="light"] .leave-stat-box {
+  background: var(--light-input-bg);
+}
+
+:root[data-color-mode="light"] .leave-stat-box.is-leave-ok .leave-stat-value {
+  color: #059669;
+}
+
+:root[data-color-mode="light"] .leave-stat-box.is-leave-zero .leave-stat-value {
+  color: #d97706;
+}
+
+:root[data-color-mode="light"] .leave-stat-box.is-leave-over .leave-stat-value {
+  color: #e11d48;
 }
 
 :root[data-color-mode="light"] .icon-btn {
@@ -2099,4 +2251,15 @@ html, body {
 
 :root[data-color-mode="light"] .modal-header {
   border-bottom-color: var(--border-subtle);
+}
+
+/* Prevent OS Dark Mode media queries from overriding explicitly selected White/Light themes */
+@media (prefers-color-scheme: dark) {
+  :root[data-color-mode="light"],
+  :root[data-color-mode="light"] body,
+  :root[data-color-mode="light"] .app-shell,
+  :root[data-color-mode="light"] .section-card {
+    color-scheme: only light !important;
+    forced-color-adjust: none;
+  }
 }

@@ -5,13 +5,29 @@
   const STANDARD_DAY_MINUTES = 480; // 8시간
   const MIN_BREAK_MINUTES = 30;
   const DEFAULT_MANDATORY_HOURS = 160;
+  const DEFAULT_ANNUAL_LEAVE = 15;
 
   const LEAVE_CREDIT_MINUTES = {
     '': 0,
     '연차': 480,
+    '휴가': 480,
     '공가': 480,
+    '특별 휴가': 0,
     '오전 반차': 240,
-    '오후 반차': 240
+    '오후 반차': 240,
+    '반차': 240
+  };
+
+  // 연차 차감 일수 (공가·특별 휴가는 연차에서 제외 -> 0, 반차는 0.5)
+  const LEAVE_DEDUCTION_DAYS = {
+    '': 0,
+    '연차': 1,
+    '휴가': 1,
+    '오전 반차': 0.5,
+    '오후 반차': 0.5,
+    '반차': 0.5,
+    '공가': 0,
+    '특별 휴가': 0
   };
 
   const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
@@ -94,13 +110,22 @@
     return `${sign}${formatHoursMinutes(Math.abs(rounded))}`;
   }
 
+  function formatLeaveDays(days) {
+    const clean = Math.round((Number(days) || 0) * 10) / 10;
+    return `${clean}일`;
+  }
+
   function sumNumbers(arr) {
     if (!Array.isArray(arr)) return 0;
     return arr.reduce((acc, v) => acc + (Number(v) || 0), 0);
   }
 
   function isFullDayLeave(leave) {
-    return leave === '연차' || leave === '공가';
+    return leave === '연차' || leave === '공가' || leave === '특별 휴가';
+  }
+
+  function isSpecialLeave(leave) {
+    return leave === '특별 휴가';
   }
 
   function isHalfDayLeave(leave) {
@@ -118,6 +143,7 @@
         hasCompletedWork: false,
         inProgress: false,
         isFullLeave: false,
+        isSpecialLeave: false,
         isHalfLeave: false,
         leave: '',
         leaveMinutes: 0,
@@ -140,12 +166,35 @@
     const clockInMin = parseTimeToMinutes(record.clockIn);
     const clockOutMin = parseTimeToMinutes(record.clockOut);
 
+    if (isSpecialLeave(leave)) {
+      return {
+        hasRecord: true,
+        hasCompletedWork: false, // 의무 근로 시간 / 총 업무 수행 시간 / 일 평균 / 8h 누적에서 제외
+        inProgress: false,
+        isFullLeave: true,
+        isSpecialLeave: true,
+        isHalfLeave: false,
+        leave,
+        leaveMinutes: 0,
+        actualWorkMinutes: 0,
+        totalMinutes: 0,
+        rawBreakSum: 0,
+        effectiveBreak: 0,
+        breakAutoAdjusted: false,
+        otherSum: 0,
+        expectedClockOut: null,
+        invalidTimeOrder: false,
+        negativeClamped: false
+      };
+    }
+
     if (isFullDayLeave(leave)) {
       return {
         hasRecord: true,
         hasCompletedWork: true,
         inProgress: false,
         isFullLeave: true,
+        isSpecialLeave: false,
         isHalfLeave: false,
         leave,
         leaveMinutes: 480,
@@ -348,6 +397,10 @@
             parsed.mandatoryHoursByMonth && typeof parsed.mandatoryHoursByMonth === 'object'
               ? parsed.mandatoryHoursByMonth
               : {},
+          totalAnnualLeaveByYear:
+            parsed.totalAnnualLeaveByYear && typeof parsed.totalAnnualLeaveByYear === 'object'
+              ? parsed.totalAnnualLeaveByYear
+              : {},
           records:
             parsed.records && typeof parsed.records === 'object' ? parsed.records : {}
         };
@@ -362,6 +415,7 @@
       backupSnoozeUntil: null,
       dirtySinceBackup: 0,
       mandatoryHoursByMonth: {},
+      totalAnnualLeaveByYear: {},
       records: {}
     };
   }
@@ -381,6 +435,44 @@
     const mk = toMonthKey(year, monthIndex);
     const val = state.mandatoryHoursByMonth[mk];
     return typeof val === 'number' && val > 0 ? val : DEFAULT_MANDATORY_HOURS;
+  }
+
+  function getLeaveCycleStartYear(year, monthIndex) {
+    // 연차 사용 기한: 올해 3월(monthIndex 2) ~ 다음해 2월(monthIndex 1)
+    return monthIndex >= 2 ? year : year - 1;
+  }
+
+  function getTotalAnnualLeave(cycleStartYear) {
+    const yk = String(cycleStartYear);
+    const val = state.totalAnnualLeaveByYear[yk];
+    return typeof val === 'number' && val >= 0 ? val : DEFAULT_ANNUAL_LEAVE;
+  }
+
+  function computeAnnualLeaveStats(year, monthIndex) {
+    const startYear = getLeaveCycleStartYear(year, monthIndex);
+    const endYear = startYear + 1;
+    const startKey = `${startYear}-03-01`;
+    const endKey = `${endYear}-02-29`;
+    let usedDays = 0;
+
+    Object.keys(state.records).forEach((dateKey) => {
+      if (dateKey < startKey || dateKey > endKey) return;
+      const rec = state.records[dateKey];
+      if (!rec || !rec.leave) return;
+      usedDays += LEAVE_DEDUCTION_DAYS[rec.leave] || 0;
+    });
+
+    const totalDays = getTotalAnnualLeave(startYear);
+    const roundedUsed = Math.round(usedDays * 10) / 10;
+    const remainingDays = Math.round((totalDays - roundedUsed) * 10) / 10;
+
+    return {
+      startYear,
+      endYear,
+      totalDays,
+      usedDays: roundedUsed,
+      remainingDays
+    };
   }
 
   function computeMonthStats(year, monthIndex) {
@@ -470,6 +562,12 @@
     statOverUnder: document.getElementById('statOverUnder'),
     statOverUnderSub: document.getElementById('statOverUnderSub'),
 
+    annualLeaveYearBadge: document.getElementById('annualLeaveYearBadge'),
+    totalAnnualLeaveInput: document.getElementById('totalAnnualLeaveInput'),
+    statUsedLeave: document.getElementById('statUsedLeave'),
+    statRemainingLeave: document.getElementById('statRemainingLeave'),
+    statRemainingLeaveBox: document.getElementById('statRemainingLeaveBox'),
+
     dailyDateNum: document.getElementById('dailyDateNum'),
     dailyDayWeek: document.getElementById('dailyDayWeek'),
     todayHighlightCard: document.querySelector('.today-highlight-card'),
@@ -523,8 +621,21 @@
 
   function applyTheme(themeId, persist = true) {
     const validId = THEME_META[themeId] ? themeId : 'navy';
+    const mode = THEME_META[validId].mode;
+    const schemeValue = mode === 'light' ? 'only light' : 'dark';
+
     document.documentElement.dataset.theme = validId;
-    document.documentElement.dataset.colorMode = THEME_META[validId].mode;
+    document.documentElement.dataset.colorMode = mode;
+    document.documentElement.style.colorScheme = schemeValue;
+
+    const metaColorScheme = document.querySelector('meta[name="color-scheme"]');
+    if (metaColorScheme) {
+      metaColorScheme.setAttribute('content', schemeValue);
+    }
+    const metaSupportedScheme = document.querySelector('meta[name="supported-color-schemes"]');
+    if (metaSupportedScheme) {
+      metaSupportedScheme.setAttribute('content', schemeValue);
+    }
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
@@ -736,7 +847,9 @@
     el.selectedDateLabel.textContent =
       `${info.year}년 ${info.monthIndex + 1}월 ${info.day}일 (${WEEKDAYS_KO[info.dayOfWeek]})`;
 
-    if (calc.isFullLeave) {
+    if (calc.isSpecialLeave) {
+      el.selectedDateBadge.textContent = '특별 휴가 (근로·연차 제외)';
+    } else if (calc.isFullLeave) {
       el.selectedDateBadge.textContent = `${calc.leave} · 8시간`;
     } else if (calc.hasCompletedWork) {
       el.selectedDateBadge.textContent = formatHoursMinutes(calc.totalMinutes);
@@ -793,6 +906,13 @@
     const halfLeave = isHalfDayLeave(leave);
 
     el.workFullLeaveNotice.classList.toggle('hidden', !fullLeave);
+    if (isSpecialLeave(leave)) {
+      el.workFullLeaveNotice.innerHTML =
+        '특별 휴가(연차·의무근로 미포함)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 \'없음\'으로 변경해 주세요.';
+    } else {
+      el.workFullLeaveNotice.innerHTML =
+        '연차/공가(8시간 인정)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 \'없음\' 또는 \'반차\'로 변경해 주세요.';
+    }
     el.workHalfLeaveNotice.classList.toggle('hidden', !halfLeave);
     if (halfLeave) {
       el.halfLeaveNoticeText.textContent =
@@ -911,10 +1031,16 @@
   }
 
   function updateLeaveHelpText(leave) {
-    if (leave === '연차' || leave === '공가') {
-      el.leaveHelpText.textContent = `${leave} 선택됨 — 하루 8시간 업무로 자동 인정됩니다.`;
+    if (leave === '특별 휴가') {
+      el.leaveHelpText.textContent =
+        '특별 휴가(근속·난임·가족돌봄 등) 선택됨 — 연차 사용과 월 의무·총 업무 시간에 포함되지 않습니다.';
+    } else if (leave === '연차' || leave === '공가') {
+      el.leaveHelpText.textContent =
+        leave === '공가'
+          ? '공가 선택됨 — 하루 8시간 업무로 인정되며 연차에서는 차감되지 않습니다.'
+          : '연차 선택됨 — 하루 8시간 업무로 인정되며 연차 1일이 차감됩니다.';
     } else if (leave === '오전 반차' || leave === '오후 반차') {
-      el.leaveHelpText.textContent = `${leave} 선택됨 — 4시간이 인정되며, '업무' 탭에서 실제 출·퇴근 시간을 추가 입력할 수 있습니다.`;
+      el.leaveHelpText.textContent = `${leave} 선택됨 — 4시간이 인정(연차 0.5일 차감)되며, '업무' 탭에서 실제 출·퇴근 시간을 추가 입력할 수 있습니다.`;
     } else {
       el.leaveHelpText.textContent = '휴가를 선택하면 해당 날짜의 업무 시간에 자동 반영됩니다.';
     }
@@ -956,6 +1082,26 @@
       el.statOverUnderSub.textContent = '일 8시간 기준 일치';
     }
 
+    // 4-B. 연간 연차 현황 (3월 ~ 다음해 2월 기준, 공가 제외, 반차 0.5)
+    const leaveStats = computeAnnualLeaveStats(viewYear, viewMonthIndex);
+    if (el.annualLeaveYearBadge) {
+      el.annualLeaveYearBadge.textContent = `${leaveStats.startYear}.03~${leaveStats.endYear}.02 · 공가·특별 제외`;
+    }
+    if (el.totalAnnualLeaveInput && document.activeElement !== el.totalAnnualLeaveInput) {
+      el.totalAnnualLeaveInput.value = leaveStats.totalDays;
+    }
+    if (el.statUsedLeave) {
+      el.statUsedLeave.textContent = formatLeaveDays(leaveStats.usedDays);
+    }
+    if (el.statRemainingLeave) {
+      el.statRemainingLeave.textContent = formatLeaveDays(leaveStats.remainingDays);
+    }
+    if (el.statRemainingLeaveBox) {
+      el.statRemainingLeaveBox.classList.toggle('is-leave-ok', leaveStats.remainingDays > 0);
+      el.statRemainingLeaveBox.classList.toggle('is-leave-zero', leaveStats.remainingDays === 0);
+      el.statRemainingLeaveBox.classList.toggle('is-leave-over', leaveStats.remainingDays < 0);
+    }
+
     // 5. Daily detail ("오늘 업무 시간" or selected date)
     const targetKey = selectedDateKey || today.key;
     const isToday = targetKey === today.key;
@@ -986,7 +1132,11 @@
       el.todayHighlightCard.classList.toggle('is-under-8h', isUnderEightHours);
     }
 
-    if (calc.isFullLeave) {
+    if (calc.isSpecialLeave) {
+      el.statTodayWork.textContent = '특별 휴가';
+      el.statExpectedOut.textContent = '연차 · 의무 근로 시간 미포함';
+      el.statExpectedOut.classList.remove('hidden');
+    } else if (calc.isFullLeave) {
       el.statTodayWork.textContent = '8시간 (휴가 인정)';
       el.statExpectedOut.classList.add('hidden');
     } else if (calc.hasCompletedWork) {
@@ -1346,6 +1496,10 @@
             imported.mandatoryHoursByMonth && typeof imported.mandatoryHoursByMonth === 'object'
               ? imported.mandatoryHoursByMonth
               : {},
+          totalAnnualLeaveByYear:
+            imported.totalAnnualLeaveByYear && typeof imported.totalAnnualLeaveByYear === 'object'
+              ? imported.totalAnnualLeaveByYear
+              : {},
           records: imported.records
         };
         saveState();
@@ -1395,6 +1549,24 @@
 
     el.mandatoryHoursInput.addEventListener('blur', () => {
       el.mandatoryHoursInput.value = getMandatoryHours(viewYear, viewMonthIndex);
+    });
+
+    // Total annual leave editable input (per 3월~익년 2월 leave cycle)
+    el.totalAnnualLeaveInput.addEventListener('input', (e) => {
+      const raw = e.target.value.trim();
+      if (raw === '') return;
+      const val = Number(raw);
+      if (Number.isFinite(val) && val >= 0) {
+        const cycleYear = getLeaveCycleStartYear(viewYear, viewMonthIndex);
+        state.totalAnnualLeaveByYear[String(cycleYear)] = Math.round(val * 10) / 10;
+        saveState();
+        renderInfoCard();
+      }
+    });
+
+    el.totalAnnualLeaveInput.addEventListener('blur', () => {
+      const cycleYear = getLeaveCycleStartYear(viewYear, viewMonthIndex);
+      el.totalAnnualLeaveInput.value = getTotalAnnualLeave(cycleYear);
     });
 
     // Month navigation
@@ -1565,16 +1737,19 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
-    // Bottom "종료" Button
+    // Bottom "종료" Button (Avoids destructive window.close blank screen on mobile/PWA)
     el.btnExitApp.addEventListener('click', () => openModal('exitModal'));
     el.btnConfirmExit.addEventListener('click', () => {
       saveState();
       closeModal('exitModal');
-      window.close();
-      // Fallback if browser/PWA blocks window.close()
-      setTimeout(() => {
-        el.exitedScreen.classList.remove('hidden');
-      }, 220);
+      el.exitedScreen.classList.remove('hidden');
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.close();
+        } catch (err) {
+          // Exited overlay already shown cleanly
+        }
+      }
     });
     el.btnReopenApp.addEventListener('click', () => {
       el.exitedScreen.classList.add('hidden');
