@@ -390,6 +390,7 @@
         return {
           workerName: typeof parsed.workerName === 'string' ? parsed.workerName : '',
           theme: parsed.theme && THEME_META[parsed.theme] ? parsed.theme : 'navy',
+          leaveCycleMode: parsed.leaveCycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb',
           updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
           lastCloudSyncAt: typeof parsed.lastCloudSyncAt === 'string' ? parsed.lastCloudSyncAt : null,
           pendingCloudUpload: Boolean(parsed.pendingCloudUpload),
@@ -414,6 +415,7 @@
     return {
       workerName: '',
       theme: 'navy',
+      leaveCycleMode: 'mar-feb',
       updatedAt: null,
       lastCloudSyncAt: null,
       pendingCloudUpload: false,
@@ -463,7 +465,10 @@
   }
 
   function getLeaveCycleStartYear(year, monthIndex) {
-    // 연차 사용 기한: 올해 3월(monthIndex 2) ~ 다음해 2월(monthIndex 1)
+    if (state.leaveCycleMode === 'jan-dec') {
+      return year;
+    }
+    // 기본: 올해 3월(monthIndex 2) ~ 다음해 2월(monthIndex 1)
     return monthIndex >= 2 ? year : year - 1;
   }
 
@@ -474,10 +479,14 @@
   }
 
   function computeAnnualLeaveStats(year, monthIndex) {
+    const mode = state.leaveCycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb';
     const startYear = getLeaveCycleStartYear(year, monthIndex);
-    const endYear = startYear + 1;
-    const startKey = `${startYear}-03-01`;
-    const endKey = `${endYear}-02-29`;
+    const endYear = mode === 'jan-dec' ? startYear : startYear + 1;
+    const startKey = mode === 'jan-dec' ? `${startYear}-01-01` : `${startYear}-03-01`;
+    const endKey = mode === 'jan-dec' ? `${startYear}-12-31` : `${endYear}-02-29`;
+    const periodLabel = mode === 'jan-dec'
+      ? `${startYear}.01~${startYear}.12`
+      : `${startYear}.03~${endYear}.02`;
     let usedDays = 0;
 
     Object.keys(state.records).forEach((dateKey) => {
@@ -492,8 +501,10 @@
     const remainingDays = Math.round((totalDays - roundedUsed) * 10) / 10;
 
     return {
+      mode,
       startYear,
       endYear,
+      periodLabel,
       totalDays,
       usedDays: roundedUsed,
       remainingDays
@@ -813,6 +824,7 @@
     return {
       workerName: state.workerName || '',
       theme: state.theme || 'navy',
+      leaveCycleMode: state.leaveCycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb',
       updatedAt: state.updatedAt || new Date().toISOString(),
       mandatoryHoursByMonth: state.mandatoryHoursByMonth || {},
       totalAnnualLeaveByYear: state.totalAnnualLeaveByYear || {},
@@ -834,6 +846,7 @@
     state = {
       workerName: typeof cloudData.workerName === 'string' ? cloudData.workerName : '',
       theme: cloudData.theme && THEME_META[cloudData.theme] ? cloudData.theme : (state.theme || 'navy'),
+      leaveCycleMode: cloudData.leaveCycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb',
       updatedAt: typeof cloudData.updatedAt === 'string' ? cloudData.updatedAt : new Date().toISOString(),
       lastCloudSyncAt: new Date().toISOString(),
       pendingCloudUpload: false,
@@ -884,6 +897,9 @@
       theme: preferLocal
         ? (localData.theme || cloudData.theme || 'navy')
         : (cloudData.theme || localData.theme || 'navy'),
+      leaveCycleMode: preferLocal
+        ? (localData.leaveCycleMode || cloudData.leaveCycleMode || 'mar-feb')
+        : (cloudData.leaveCycleMode || localData.leaveCycleMode || 'mar-feb'),
       updatedAt: new Date().toISOString(),
       mandatoryHoursByMonth: mergedMandatory,
       totalAnnualLeaveByYear: mergedLeave,
@@ -1483,11 +1499,16 @@
       el.statOverUnderSub.textContent = '일 8시간 기준 일치';
     }
 
-    // 4-B. 연간 연차 현황 (3월 ~ 다음해 2월 기준, 공가 제외, 반차 0.5)
+    // 4-B. 연간 연차 현황 (3월~2월 / 1월~12월 선택 가능, 공가·특별 제외, 반차 0.5)
     const leaveStats = computeAnnualLeaveStats(viewYear, viewMonthIndex);
     if (el.annualLeaveYearBadge) {
-      el.annualLeaveYearBadge.textContent = `${leaveStats.startYear}.03~${leaveStats.endYear}.02 · 공가·특별 제외`;
+      el.annualLeaveYearBadge.textContent = `${leaveStats.periodLabel} · 공가·특별 제외`;
     }
+    document.querySelectorAll('.leave-cycle-btn').forEach((btn) => {
+      const isActive = btn.dataset.cycleMode === leaveStats.mode;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
     if (el.totalAnnualLeaveInput && document.activeElement !== el.totalAnnualLeaveInput) {
       el.totalAnnualLeaveInput.value = leaveStats.totalDays;
     }
@@ -1890,6 +1911,7 @@
         state = {
           workerName: typeof imported.workerName === 'string' ? imported.workerName : '',
           theme: imported.theme && THEME_META[imported.theme] ? imported.theme : (state.theme || 'navy'),
+          leaveCycleMode: imported.leaveCycleMode === 'jan-dec' ? 'jan-dec' : (state.leaveCycleMode || 'mar-feb'),
           lastBackupAt: typeof imported.lastBackupAt === 'string' ? imported.lastBackupAt : new Date().toISOString(),
           backupSnoozeUntil: null,
           dirtySinceBackup: 0,
@@ -1968,6 +1990,22 @@
     el.totalAnnualLeaveInput.addEventListener('blur', () => {
       const cycleYear = getLeaveCycleStartYear(viewYear, viewMonthIndex);
       el.totalAnnualLeaveInput.value = getTotalAnnualLeave(cycleYear);
+    });
+
+    // Annual leave cycle mode toggle (3월~2월 vs 1월~12월)
+    document.querySelectorAll('.leave-cycle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.cycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb';
+        if (state.leaveCycleMode === nextMode) return;
+        state.leaveCycleMode = nextMode;
+        saveState();
+        renderInfoCard();
+        showToast(
+          nextMode === 'jan-dec'
+            ? '연차 산정 기준이 [1월 ~ 12월]로 변경되었습니다.'
+            : '연차 산정 기준이 [3월 ~ 다음해 2월]로 변경되었습니다.'
+        );
+      });
     });
 
     // Month navigation

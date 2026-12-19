@@ -1,8 +1,10 @@
-const CACHE_NAME = 'lets-go-home-v1.00-r15';
+const CACHE_NAME = 'lets-go-home-v2.00-r3';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './firebase-config.js',
+  './cloud.js',
   './app.js',
   './manifest.json',
   './icons/icon-192.png',
@@ -32,6 +34,13 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const reqUrl = new URL(event.request.url);
+
+  // Never intercept Firebase Auth / Firestore / Google API traffic
+  if (reqUrl.origin !== self.location.origin) {
+    return;
+  }
+
   event.respondWith(
     fetch(event.request)
       .then((response) => {

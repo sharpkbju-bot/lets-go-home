@@ -1360,17 +1360,63 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.annual-leave-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .annual-leave-title {
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .annual-leave-sub {
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   color: var(--text-muted);
+}
+
+.leave-cycle-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.leave-cycle-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-family: inherit;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.leave-cycle-btn.active {
+  background: var(--accent-primary);
+  color: #062134;
+}
+
+:root[data-color-mode="light"] .leave-cycle-toggle {
+  background: var(--light-input-bg);
+}
+
+:root[data-color-mode="light"] .leave-cycle-btn.active {
+  background: var(--accent-primary);
+  color: #ffffff;
 }
 
 .annual-leave-grid {

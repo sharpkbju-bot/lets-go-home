@@ -412,8 +412,14 @@
         <!-- Annual Leave Summary Card (Moved below 출근/휴식/퇴근/기타) -->
         <div class="annual-leave-card" aria-label="연차 현황">
           <div class="annual-leave-header">
-            <span class="annual-leave-title">🌴 연차 현황</span>
-            <span id="annualLeaveYearBadge" class="annual-leave-sub">2026.03~2027.02 · 공가·특별 제외</span>
+            <div class="annual-leave-title-group">
+              <span class="annual-leave-title">🌴 연차 현황</span>
+              <span id="annualLeaveYearBadge" class="annual-leave-sub">2026.03~2027.02 · 공가·특별 제외</span>
+            </div>
+            <div class="leave-cycle-toggle" role="group" aria-label="연차 산정 기준">
+              <button type="button" class="leave-cycle-btn active" data-cycle-mode="mar-feb" aria-pressed="true">3월~2월</button>
+              <button type="button" class="leave-cycle-btn" data-cycle-mode="jan-dec" aria-pressed="false">1월~12월</button>
+            </div>
           </div>
           <div class="annual-leave-grid">
             <label class="leave-stat-box leave-input-box" for="totalAnnualLeaveInput">
