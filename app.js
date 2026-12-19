@@ -18,11 +18,14 @@
   const WEEKDAYS_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
   const THEME_META = {
-    navy: { label: '네이비 블루', themeColor: '#0B1636' },
-    emerald: { label: '에메랄드 그린', themeColor: '#071E19' },
-    purple: { label: '미드나잇 퍼플', themeColor: '#140D2E' },
-    charcoal: { label: '차콜 다크', themeColor: '#0B0D12' },
-    light: { label: '클린 라이트', themeColor: '#EEF4FC' }
+    light: { label: '클린 라이트', mode: 'light', themeColor: '#EEF4FC' },
+    snow: { label: '퓨어 스노우', mode: 'light', themeColor: '#FFFFFF' },
+    cream: { label: '웜 크림', mode: 'light', themeColor: '#FFFDF8' },
+    rose: { label: '블라썸 화이트', mode: 'light', themeColor: '#FFF9FB' },
+    navy: { label: '네이비 블루', mode: 'dark', themeColor: '#0B1636' },
+    emerald: { label: '에메랄드 그린', mode: 'dark', themeColor: '#071E19' },
+    purple: { label: '미드나잇 퍼플', mode: 'dark', themeColor: '#140D2E' },
+    charcoal: { label: '차콜 다크', mode: 'dark', themeColor: '#0B0D12' }
   };
 
   // ---------- Pure Utility & Calculation Functions ----------
@@ -497,6 +500,7 @@
   function applyTheme(themeId, persist = true) {
     const validId = THEME_META[themeId] ? themeId : 'navy';
     document.documentElement.dataset.theme = validId;
+    document.documentElement.dataset.colorMode = THEME_META[validId].mode;
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {

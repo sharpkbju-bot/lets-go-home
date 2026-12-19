@@ -428,8 +428,49 @@
         <h2 id="themeModalTitle">테마 모드 선택</h2>
         <button type="button" class="modal-close" data-close-modal="themeModal" aria-label="닫기">&times;</button>
       </div>
-      <div class="modal-body">
+      <div class="modal-body theme-modal-body">
         <p class="settings-desc">원하는 컬러 테마를 선택하면 즉시 적용되고 자동 저장됩니다.</p>
+
+        <div class="theme-group-label">☀️ 화이트 / 밝은 테마</div>
+        <div class="theme-grid">
+          <button type="button" class="theme-option-btn" data-theme-id="light">
+            <span class="theme-swatch swatch-light"></span>
+            <span class="theme-option-meta">
+              <strong>클린 라이트</strong>
+              <small>산뜻한 스카이 화이트</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+
+          <button type="button" class="theme-option-btn" data-theme-id="snow">
+            <span class="theme-swatch swatch-snow"></span>
+            <span class="theme-option-meta">
+              <strong>퓨어 스노우</strong>
+              <small>군더더기 없는 순백 미니멀 화이트</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+
+          <button type="button" class="theme-option-btn" data-theme-id="cream">
+            <span class="theme-swatch swatch-cream"></span>
+            <span class="theme-option-meta">
+              <strong>웜 크림</strong>
+              <small>눈이 편안한 아이보리 화이트</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+
+          <button type="button" class="theme-option-btn" data-theme-id="rose">
+            <span class="theme-swatch swatch-rose"></span>
+            <span class="theme-option-meta">
+              <strong>블라썸 화이트</strong>
+              <small>화사한 파스텔 로즈 화이트</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+        </div>
+
+        <div class="theme-group-label">🌙 다크 테마</div>
         <div class="theme-grid">
           <button type="button" class="theme-option-btn" data-theme-id="navy">
             <span class="theme-swatch swatch-navy"></span>
@@ -463,15 +504,6 @@
             <span class="theme-option-meta">
               <strong>차콜 다크</strong>
               <small>모던 블랙 &amp; 슬레이트 다크</small>
-            </span>
-            <span class="theme-check">✓</span>
-          </button>
-
-          <button type="button" class="theme-option-btn" data-theme-id="light">
-            <span class="theme-swatch swatch-light"></span>
-            <span class="theme-option-meta">
-              <strong>클린 라이트</strong>
-              <small>밝고 깔끔한 화이트 모드</small>
             </span>
             <span class="theme-check">✓</span>
           </button>
