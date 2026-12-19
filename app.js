@@ -341,6 +341,9 @@
         return {
           workerName: typeof parsed.workerName === 'string' ? parsed.workerName : '',
           theme: parsed.theme && THEME_META[parsed.theme] ? parsed.theme : 'navy',
+          lastBackupAt: typeof parsed.lastBackupAt === 'string' ? parsed.lastBackupAt : null,
+          backupSnoozeUntil: typeof parsed.backupSnoozeUntil === 'string' ? parsed.backupSnoozeUntil : null,
+          dirtySinceBackup: Number.isFinite(parsed.dirtySinceBackup) ? parsed.dirtySinceBackup : 0,
           mandatoryHoursByMonth:
             parsed.mandatoryHoursByMonth && typeof parsed.mandatoryHoursByMonth === 'object'
               ? parsed.mandatoryHoursByMonth
@@ -355,6 +358,9 @@
     return {
       workerName: '',
       theme: 'navy',
+      lastBackupAt: null,
+      backupSnoozeUntil: null,
+      dirtySinceBackup: 0,
       mandatoryHoursByMonth: {},
       records: {}
     };
@@ -496,6 +502,17 @@
     btnReopenApp: document.getElementById('btnReopenApp'),
     themeModal: document.getElementById('themeModal'),
     settingsModal: document.getElementById('settingsModal'),
+    storagePersistStatus: document.getElementById('storagePersistStatus'),
+    lastBackupStatus: document.getElementById('lastBackupStatus'),
+    backupReminderBanner: document.getElementById('backupReminderBanner'),
+    backupReminderTitle: document.getElementById('backupReminderTitle'),
+    backupReminderSub: document.getElementById('backupReminderSub'),
+    btnQuickBackup: document.getElementById('btnQuickBackup'),
+    btnSnoozeBackup: document.getElementById('btnSnoozeBackup'),
+    resetConfirmModal: document.getElementById('resetConfirmModal'),
+    resetConfirmDesc: document.getElementById('resetConfirmDesc'),
+    btnBackupAndReset: document.getElementById('btnBackupAndReset'),
+    btnResetWithoutBackup: document.getElementById('btnResetWithoutBackup'),
     btnExportCsv: document.getElementById('btnExportCsv'),
     btnExportJson: document.getElementById('btnExportJson'),
     inputImportJson: document.getElementById('inputImportJson'),
@@ -524,6 +541,98 @@
       state.theme = validId;
       saveState();
     }
+  }
+
+  // ---------- Storage Persist & Smart Backup Reminder ----------
+
+  let isStoragePersisted = null;
+
+  async function requestPersistentStorage() {
+    try {
+      if (navigator.storage && navigator.storage.persisted) {
+        let persisted = await navigator.storage.persisted();
+        if (!persisted && navigator.storage.persist) {
+          persisted = await navigator.storage.persist();
+        }
+        isStoragePersisted = Boolean(persisted);
+      } else {
+        isStoragePersisted = false;
+      }
+    } catch (err) {
+      isStoragePersisted = false;
+    }
+    renderBackupStatusUI();
+  }
+
+  function formatBackupTimestamp(isoString) {
+    if (!isoString) return '백업 이력 없음';
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return '백업 이력 없음';
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function renderBackupStatusUI() {
+    if (el.storagePersistStatus) {
+      if (isStoragePersisted === true) {
+        el.storagePersistStatus.textContent = '🛡️ 영구 보호 활성';
+      } else if (isStoragePersisted === false) {
+        el.storagePersistStatus.textContent = '💾 기기 저장소 (정기 백업 권장)';
+      } else {
+        el.storagePersistStatus.textContent = '확인 중...';
+      }
+    }
+    if (el.lastBackupStatus) {
+      el.lastBackupStatus.textContent = formatBackupTimestamp(state.lastBackupAt);
+    }
+    renderBackupReminderBanner();
+  }
+
+  function renderBackupReminderBanner() {
+    if (!el.backupReminderBanner) return;
+
+    const recordCount = Object.keys(state.records).length;
+    if (recordCount === 0) {
+      el.backupReminderBanner.classList.add('hidden');
+      return;
+    }
+
+    // Check snooze window
+    if (state.backupSnoozeUntil) {
+      const snoozeTime = new Date(state.backupSnoozeUntil).getTime();
+      if (!Number.isNaN(snoozeTime) && Date.now() < snoozeTime) {
+        el.backupReminderBanner.classList.add('hidden');
+        return;
+      }
+    }
+
+    const now = new Date();
+    const daysInCurrentMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const isMonthEnd = now.getDate() >= daysInCurrentMonth - 2;
+    const daysSinceBackup = state.lastBackupAt
+      ? Math.floor((Date.now() - new Date(state.lastBackupAt).getTime()) / (1000 * 60 * 60 * 24))
+      : null;
+
+    let shouldShow = false;
+    let title = '🛡️ 데이터 백업을 권장해요';
+    let sub = '브라우저 데이터 삭제에 대비해 안전하게 저장해 두세요.';
+
+    if (daysSinceBackup !== null && daysSinceBackup >= 7) {
+      shouldShow = true;
+      title = `🛡️ 마지막 백업 후 ${daysSinceBackup}일이 지났어요`;
+      sub = '원터치로 최신 근무 기록을 안전하게 백업해 두세요.';
+    } else if (isMonthEnd && (daysSinceBackup === null || daysSinceBackup >= 3)) {
+      shouldShow = true;
+      title = '📅 월말 근무 기록 백업 알림';
+      sub = '이번 달 기록을 안전하게 파일로 보관해 두세요.';
+    } else if (!state.lastBackupAt && (state.dirtySinceBackup >= 3 || recordCount >= 5)) {
+      shouldShow = true;
+      title = `🛡️ ${recordCount}일의 기록이 아직 백업되지 않았어요`;
+      sub = '원터치 백업으로 JSON 파일을 저장해 두면 안전합니다.';
+    }
+
+    el.backupReminderTitle.textContent = title;
+    el.backupReminderSub.textContent = sub;
+    el.backupReminderBanner.classList.toggle('hidden', !shouldShow);
   }
 
   // ---------- Toast Notification (Exact 2000ms) ----------
@@ -834,8 +943,10 @@
       el.statRemainingSub.textContent = `${formatHoursMinutes(Math.abs(stats.remainingMinutes))} 초과 달성`;
     }
 
-    // 4. 8시간 기준 누적 초과/부족
+    // 4. 8시간 기준 누적 초과/부족 (>0 그린, ===0 블루, <0 레드)
     el.statOverUnder.textContent = formatSignedMinutes(stats.overUnderMinutes);
+    el.statDeltaCard.classList.toggle('is-positive', stats.overUnderMinutes > 0);
+    el.statDeltaCard.classList.toggle('is-zero', stats.overUnderMinutes === 0);
     el.statDeltaCard.classList.toggle('is-negative', stats.overUnderMinutes < 0);
     if (stats.overUnderMinutes > 0) {
       el.statOverUnderSub.textContent = '기준 대비 초과 근무';
@@ -950,6 +1061,7 @@
     renderCalendar();
     renderDateActionPanel();
     renderInfoCard();
+    renderBackupStatusUI();
   }
 
   // ---------- Interaction Handlers ----------
@@ -1059,6 +1171,7 @@
 
     const calc = computeDayWork(updatedRecord);
     state.records[selectedDateKey] = updatedRecord;
+    state.dirtySinceBackup = (state.dirtySinceBackup || 0) + 1;
     saveState();
     renderAll();
 
@@ -1105,6 +1218,7 @@
       state.records[selectedDateKey] = existing;
     }
 
+    state.dirtySinceBackup = (state.dirtySinceBackup || 0) + 1;
     saveState();
     renderAll();
     showToast(leave ? `'${leave}'가 적용되었습니다.` : '휴가가 해제되었습니다.');
@@ -1173,19 +1287,44 @@
     showToast('현재 월 CSV 파일이 다운로드되었습니다.');
   }
 
-  function exportJsonBackup() {
+  function exportJsonBackup(silentToast = false) {
+    const nowIso = new Date().toISOString();
+    state.lastBackupAt = nowIso;
+    state.dirtySinceBackup = 0;
+    state.backupSnoozeUntil = null;
+    saveState();
+    renderBackupStatusUI();
+
     const payload = JSON.stringify(
       {
         app: "Let's go Home",
         version: '1.00',
-        exportedAt: new Date().toISOString(),
+        exportedAt: nowIso,
         data: state
       },
       null,
       2
     );
     downloadFile(payload, `LetsGoHome_backup_${today.key}.json`, 'application/json;charset=utf-8;');
-    showToast('전체 데이터 JSON 백업이 완료되었습니다.');
+    if (!silentToast) {
+      showToast('전체 데이터 JSON 백업이 완료되었습니다.');
+    }
+  }
+
+  function executeResetCurrentMonth() {
+    const label = `${viewYear}년 ${viewMonthIndex + 1}월`;
+    const prefix = `${viewYear}-${pad2(viewMonthIndex + 1)}-`;
+    Object.keys(state.records).forEach((k) => {
+      if (k.startsWith(prefix)) delete state.records[k];
+    });
+    saveState();
+    if (selectedDateKey && selectedDateKey.startsWith(prefix)) {
+      loadDraftFromRecord(selectedDateKey);
+    }
+    renderAll();
+    closeModal('resetConfirmModal');
+    closeModal('settingsModal');
+    showToast(`${label} 기록이 초기화되었습니다.`);
   }
 
   function importJsonBackup(file) {
@@ -1200,6 +1339,9 @@
         state = {
           workerName: typeof imported.workerName === 'string' ? imported.workerName : '',
           theme: imported.theme && THEME_META[imported.theme] ? imported.theme : (state.theme || 'navy'),
+          lastBackupAt: typeof imported.lastBackupAt === 'string' ? imported.lastBackupAt : new Date().toISOString(),
+          backupSnoozeUntil: null,
+          dirtySinceBackup: 0,
           mandatoryHoursByMonth:
             imported.mandatoryHoursByMonth && typeof imported.mandatoryHoursByMonth === 'object'
               ? imported.mandatoryHoursByMonth
@@ -1452,36 +1594,58 @@
     });
 
     // Settings / Backup Modal
-    el.btnOpenSettings.addEventListener('click', () => openModal('settingsModal'));
+    el.btnOpenSettings.addEventListener('click', () => {
+      renderBackupStatusUI();
+      openModal('settingsModal');
+    });
     el.btnExportCsv.addEventListener('click', exportMonthCsv);
-    el.btnExportJson.addEventListener('click', exportJsonBackup);
+    el.btnExportJson.addEventListener('click', () => exportJsonBackup(false));
+
+    // One-Touch Backup Banner Actions
+    el.btnQuickBackup.addEventListener('click', () => exportJsonBackup(false));
+    el.btnSnoozeBackup.addEventListener('click', () => {
+      const threeDaysLater = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+      state.backupSnoozeUntil = threeDaysLater;
+      saveState();
+      renderBackupReminderBanner();
+      showToast('백업 알림을 3일간 숨겼습니다.');
+    });
+
     el.inputImportJson.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
       if (file) importJsonBackup(file);
       e.target.value = '';
     });
 
+    // Pre-Reset Backup Prompt Modal
     el.btnResetMonthData.addEventListener('click', () => {
       const label = `${viewYear}년 ${viewMonthIndex + 1}월`;
-      if (!window.confirm(`${label}의 모든 근무·휴가 기록을 삭제할까요?`)) return;
       const prefix = `${viewYear}-${pad2(viewMonthIndex + 1)}-`;
-      Object.keys(state.records).forEach((k) => {
-        if (k.startsWith(prefix)) delete state.records[k];
-      });
-      saveState();
-      if (selectedDateKey && selectedDateKey.startsWith(prefix)) {
-        loadDraftFromRecord(selectedDateKey);
+      const monthCount = Object.keys(state.records).filter((k) => k.startsWith(prefix)).length;
+      if (monthCount === 0) {
+        showToast(`${label}에 삭제할 기록이 없습니다.`, 'warn');
+        return;
       }
-      renderAll();
-      closeModal('settingsModal');
-      showToast(`${label} 기록이 초기화되었습니다.`);
+      el.resetConfirmDesc.textContent =
+        `${label}의 기록 ${monthCount}건이 삭제됩니다. 삭제 전 안전하게 JSON 백업 파일을 먼저 저장할까요?`;
+      openModal('resetConfirmModal');
+    });
+
+    el.btnBackupAndReset.addEventListener('click', () => {
+      exportJsonBackup(true);
+      executeResetCurrentMonth();
+      showToast('백업 파일 저장 후 현재 월 기록이 초기화되었습니다.', 'info', 2500);
+    });
+
+    el.btnResetWithoutBackup.addEventListener('click', () => {
+      executeResetCurrentMonth();
     });
 
     // Modal close buttons & backdrop click
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
     });
-    [el.installModal, el.themeModal, el.settingsModal, el.exitModal].forEach((backdrop) => {
+    [el.installModal, el.themeModal, el.settingsModal, el.exitModal, el.resetConfirmModal].forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop) backdrop.classList.add('hidden');
       });
@@ -1519,5 +1683,6 @@
   applyTheme(state.theme, false);
   bindEvents();
   renderAll();
+  requestPersistentStorage();
   registerServiceWorker();
 })();

@@ -91,6 +91,18 @@
           </div>
         </label>
       </div>
+
+      <!-- Smart Periodic One-Touch Backup Reminder Banner (Inside Card 1) -->
+      <div id="backupReminderBanner" class="backup-reminder-banner hidden" role="status">
+        <div class="backup-reminder-text">
+          <strong id="backupReminderTitle">🛡️ 데이터 백업을 권장해요</strong>
+          <small id="backupReminderSub">브라우저 데이터 삭제에 대비해 안전하게 저장해 두세요.</small>
+        </div>
+        <div class="backup-reminder-actions">
+          <button type="button" id="btnQuickBackup" class="btn-quick-backup">원터치 백업</button>
+          <button type="button" id="btnSnoozeBackup" class="btn-snooze-backup" aria-label="3일간 알림 숨기기">나중에</button>
+        </div>
+      </div>
     </header>
 
     <!-- Card 2: Calendar & Date Input Panel -->
@@ -574,7 +586,17 @@
         <button type="button" class="modal-close" data-close-modal="settingsModal" aria-label="닫기">&times;</button>
       </div>
       <div class="modal-body settings-actions">
-        <p class="settings-desc">모든 기록은 스마트폰 내부에 자동 저장됩니다. 기기 변경이나 브라우저 캐시 삭제에 대비해 백업할 수 있습니다.</p>
+        <div class="storage-status-box">
+          <div class="storage-status-row">
+            <span>저장소 보호</span>
+            <strong id="storagePersistStatus">확인 중...</strong>
+          </div>
+          <div class="storage-status-row">
+            <span>마지막 백업</span>
+            <strong id="lastBackupStatus">백업 이력 없음</strong>
+          </div>
+        </div>
+        <p class="settings-desc">모든 기록은 스마트폰 내부에 자동 저장됩니다. 기기 변경이나 브라우저 데이터 삭제에 대비해 정기적으로 백업해 두세요.</p>
         <button type="button" id="btnExportCsv" class="btn-modal-action">📊 현재 월 엑셀(CSV) 내보내기</button>
         <button type="button" id="btnExportJson" class="btn-modal-action">💾 전체 데이터 JSON 백업</button>
         <label class="btn-modal-action file-import-label" for="inputImportJson">
@@ -582,6 +604,26 @@
           <input type="file" id="inputImportJson" accept=".json,application/json" hidden />
         </label>
         <button type="button" id="btnResetMonthData" class="btn-modal-danger">🗑 현재 월 기록 전체 초기화</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pre-Reset Backup Prompt Modal -->
+  <div id="resetConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resetConfirmTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="resetConfirmTitle">현재 월 기록 초기화</h2>
+        <button type="button" class="modal-close" data-close-modal="resetConfirmModal" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="resetConfirmDesc" class="settings-desc">
+          현재 월의 모든 근무·휴가 기록이 삭제됩니다. 삭제 전 JSON 백업 파일을 먼저 저장할까요?
+        </p>
+        <div class="reset-modal-buttons">
+          <button type="button" id="btnBackupAndReset" class="btn-primary-save full-width">💾 백업 저장 후 초기화 (추천)</button>
+          <button type="button" id="btnResetWithoutBackup" class="btn-modal-danger full-width">백업 없이 바로 초기화</button>
+          <button type="button" class="btn-modal-action full-width" data-close-modal="resetConfirmModal">취소</button>
+        </div>
       </div>
     </div>
   </div>
