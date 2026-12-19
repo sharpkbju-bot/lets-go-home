@@ -59,6 +59,14 @@
 
       <h1 class="app-title">Let's go Home</h1>
 
+      <!-- Cloud Auto-Backup Status Pill (v2.00) -->
+      <div class="cloud-pill-row">
+        <button type="button" id="btnOpenCloud" class="cloud-status-pill state-setup" aria-label="클라우드 자동 백업 설정">
+          <span class="cloud-status-dot"></span>
+          <span id="cloudStatusText" class="cloud-status-text">☁️ 클라우드 백업 설정 필요</span>
+        </button>
+      </div>
+
       <!-- Worker & Mandatory Hours Editable Bar -->
       <div class="profile-bar">
         <label class="profile-field worker-field" for="workerNameInput">
@@ -638,11 +646,121 @@
         <p class="settings-desc">모든 기록은 스마트폰 내부에 자동 저장됩니다. 기기 변경이나 브라우저 데이터 삭제에 대비해 정기적으로 백업해 두세요.</p>
         <button type="button" id="btnExportCsv" class="btn-modal-action">📊 현재 월 엑셀(CSV) 내보내기</button>
         <button type="button" id="btnExportJson" class="btn-modal-action">💾 전체 데이터 JSON 백업</button>
+        <button type="button" id="btnOpenCloudFromSettings" class="btn-modal-action">☁️ Google 클라우드 자동 백업 관리</button>
         <label class="btn-modal-action file-import-label" for="inputImportJson">
           📂 JSON 백업 파일 복원
           <input type="file" id="inputImportJson" accept=".json,application/json" hidden />
         </label>
         <button type="button" id="btnResetMonthData" class="btn-modal-danger">🗑 현재 월 기록 전체 초기화</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud Auto-Backup & Google Login Modal (v2.00) -->
+  <div id="cloudModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="cloudModalTitle">☁️ Google 클라우드 자동 백업</h2>
+        <button type="button" class="modal-close" data-close-modal="cloudModal" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body cloud-modal-body">
+        <!-- View 1: Firebase Not Yet Configured -->
+        <div id="cloudUnconfiguredView" class="cloud-view">
+          <div class="cloud-notice-box">
+            <strong>Firebase 연결이 아직 설정되지 않았습니다.</strong>
+            <p>무료 Google Firebase(서울 리전) 프로젝트를 만든 뒤, 발급된 <code>firebaseConfig</code>를 <code>firebase-config.js</code>에 넣거나 아래에 바로 붙여넣어 연결할 수 있습니다.</p>
+          </div>
+          <div class="cloud-mini-steps">
+            <div>1. <strong>Firebase Console</strong>에서 무료 프로젝트 생성</div>
+            <div>2. <strong>Authentication → Google 로그인</strong> 사용 설정</div>
+            <div>3. <strong>Firestore Database</strong> 생성 (서울 리전) + 보안 규칙 적용</div>
+            <div>4. 웹 앱 등록 후 <code>firebaseConfig</code> 복사 (상세: <code>FIREBASE_SETUP.md</code>)</div>
+          </div>
+          <div class="form-group">
+            <label for="inputManualFirebaseConfig" class="leave-select-label">빠른 연결: firebaseConfig 붙여넣기</label>
+            <textarea
+              id="inputManualFirebaseConfig"
+              class="cloud-config-textarea"
+              rows="5"
+              placeholder='{&#10;  "apiKey": "AIza...",&#10;  "authDomain": "xxx.firebaseapp.com",&#10;  "projectId": "xxx",&#10;  "appId": "1:..."&#10;}'
+            ></textarea>
+            <button type="button" id="btnSaveManualConfig" class="btn-primary-save full-width">Firebase 설정 적용 및 연결</button>
+          </div>
+        </div>
+
+        <!-- View 2: Configured, Signed Out -->
+        <div id="cloudSignedOutView" class="cloud-view hidden">
+          <p class="settings-desc">
+            Google 계정으로 로그인하면 근무·연차·테마 기록이 <strong>Google Cloud</strong>에 실시간 자동 백업됩니다.
+            스마트폰을 바꾸거나 브라우저 데이터를 삭제해도 다시 로그인하면 100% 자동 복구됩니다.
+          </p>
+          <button type="button" id="btnGoogleSignIn" class="btn-google-signin">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.9l-3.88-3c-1.07.72-2.45 1.15-4.05 1.15-3.12 0-5.76-2.1-6.7-4.93H1.29v3.1A12 12 0 0 0 12 24z"/>
+              <path fill="#FBBC05" d="M5.3 14.32a7.2 7.2 0 0 1 0-4.64v-3.1H1.29a12 12 0 0 0 0 10.84l4.01-3.1z"/>
+              <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.6 4.58 1.79l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.58l4.01 3.1c.94-2.83 3.58-4.93 6.7-4.93z"/>
+            </svg>
+            <span>Google 계정으로 로그인</span>
+          </button>
+          <button type="button" id="btnResetManualConfigOut" class="btn-link-subtle hidden">임시 입력한 Firebase 설정 초기화</button>
+        </div>
+
+        <!-- View 3: Signed In -->
+        <div id="cloudSignedInView" class="cloud-view hidden">
+          <div class="cloud-user-card">
+            <img id="cloudUserAvatar" class="cloud-user-avatar hidden" alt="프로필" referrerpolicy="no-referrer" />
+            <div id="cloudUserAvatarFallback" class="cloud-user-avatar-fallback">G</div>
+            <div class="cloud-user-meta">
+              <strong id="cloudUserName">사용자</strong>
+              <small id="cloudUserEmail">user@gmail.com</small>
+            </div>
+            <span id="cloudBadgeLive" class="cloud-live-badge">자동 백업 ON</span>
+          </div>
+
+          <div class="storage-status-box">
+            <div class="storage-status-row">
+              <span>동기화 상태</span>
+              <strong id="cloudSyncDetailStatus">최신 상태</strong>
+            </div>
+            <div class="storage-status-row">
+              <span>마지막 클라우드 백업</span>
+              <strong id="cloudLastSyncTime">-</strong>
+            </div>
+          </div>
+
+          <button type="button" id="btnSyncNow" class="btn-primary-save full-width">🔄 지금 즉시 클라우드에 백업</button>
+          <button type="button" id="btnPullCloud" class="btn-modal-action full-width">☁️ 클라우드에서 최신 기록 불러오기</button>
+          <button type="button" id="btnGoogleSignOut" class="btn-modal-danger full-width">로그아웃 (기기 기록은 유지됨)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud Sync Conflict Resolution Modal -->
+  <div id="syncConflictModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="syncConflictTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="syncConflictTitle">☁️ 기기 · 클라우드 기록 병합</h2>
+        <button type="button" class="modal-close" data-close-modal="syncConflictModal" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="settings-desc">현재 스마트폰과 클라우드에 서로 다른 기록이 있습니다. 어떤 방식으로 동기화할까요?</p>
+        <div class="storage-status-box">
+          <div class="storage-status-row">
+            <span>📱 현재 기기</span>
+            <strong id="conflictLocalSummary">0일 기록</strong>
+          </div>
+          <div class="storage-status-row">
+            <span>☁️ 클라우드</span>
+            <strong id="conflictCloudSummary">0일 기록</strong>
+          </div>
+        </div>
+        <div class="reset-modal-buttons">
+          <button type="button" id="btnMergeSync" class="btn-primary-save full-width">🔀 두 기록 자동 병합 (추천)</button>
+          <button type="button" id="btnUseCloudSync" class="btn-modal-action full-width">☁️ 클라우드 기록으로 복구</button>
+          <button type="button" id="btnUseLocalSync" class="btn-modal-action full-width">📱 현재 기기 기록으로 덮어쓰기</button>
+        </div>
       </div>
     </div>
   </div>
@@ -667,6 +785,8 @@
     </div>
   </div>
 
+  <script src="./firebase-config.js"></script>
+  <script src="./cloud.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

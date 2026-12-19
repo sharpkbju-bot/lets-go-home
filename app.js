@@ -390,6 +390,9 @@
         return {
           workerName: typeof parsed.workerName === 'string' ? parsed.workerName : '',
           theme: parsed.theme && THEME_META[parsed.theme] ? parsed.theme : 'navy',
+          updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+          lastCloudSyncAt: typeof parsed.lastCloudSyncAt === 'string' ? parsed.lastCloudSyncAt : null,
+          pendingCloudUpload: Boolean(parsed.pendingCloudUpload),
           lastBackupAt: typeof parsed.lastBackupAt === 'string' ? parsed.lastBackupAt : null,
           backupSnoozeUntil: typeof parsed.backupSnoozeUntil === 'string' ? parsed.backupSnoozeUntil : null,
           dirtySinceBackup: Number.isFinite(parsed.dirtySinceBackup) ? parsed.dirtySinceBackup : 0,
@@ -411,6 +414,9 @@
     return {
       workerName: '',
       theme: 'navy',
+      updatedAt: null,
+      lastCloudSyncAt: null,
+      pendingCloudUpload: false,
       lastBackupAt: null,
       backupSnoozeUntil: null,
       dirtySinceBackup: 0,
@@ -421,13 +427,32 @@
   }
 
   let state = loadState();
+  let cloudSyncTimer = null;
+  let cloudState = {
+    configured: false,
+    ready: false,
+    user: null,
+    syncing: false,
+    lastError: null,
+    pendingConflictCloudData: null
+  };
 
-  function saveState() {
+  function saveState(options = {}) {
+    const { skipCloud = false, touchUpdatedAt = true } = options;
+    if (touchUpdatedAt) {
+      state.updatedAt = new Date().toISOString();
+      if (cloudState.user) {
+        state.pendingCloudUpload = true;
+      }
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (err) {
       console.error('Failed to save state:', err);
       showToast('저장 공간이 부족해 데이터를 저장하지 못했습니다.', 'warn');
+    }
+    if (!skipCloud && cloudState.user && window.LetsGoHomeCloud && window.LetsGoHomeCloud.isReady()) {
+      scheduleCloudUpload();
     }
   }
 
@@ -613,8 +638,38 @@
     btnResetWithoutBackup: document.getElementById('btnResetWithoutBackup'),
     btnExportCsv: document.getElementById('btnExportCsv'),
     btnExportJson: document.getElementById('btnExportJson'),
+    btnOpenCloudFromSettings: document.getElementById('btnOpenCloudFromSettings'),
     inputImportJson: document.getElementById('inputImportJson'),
-    btnResetMonthData: document.getElementById('btnResetMonthData')
+    btnResetMonthData: document.getElementById('btnResetMonthData'),
+
+    // v2.00 Cloud Elements
+    btnOpenCloud: document.getElementById('btnOpenCloud'),
+    cloudStatusText: document.getElementById('cloudStatusText'),
+    cloudModal: document.getElementById('cloudModal'),
+    cloudUnconfiguredView: document.getElementById('cloudUnconfiguredView'),
+    cloudSignedOutView: document.getElementById('cloudSignedOutView'),
+    cloudSignedInView: document.getElementById('cloudSignedInView'),
+    inputManualFirebaseConfig: document.getElementById('inputManualFirebaseConfig'),
+    btnSaveManualConfig: document.getElementById('btnSaveManualConfig'),
+    btnResetManualConfigOut: document.getElementById('btnResetManualConfigOut'),
+    btnGoogleSignIn: document.getElementById('btnGoogleSignIn'),
+    btnGoogleSignOut: document.getElementById('btnGoogleSignOut'),
+    btnSyncNow: document.getElementById('btnSyncNow'),
+    btnPullCloud: document.getElementById('btnPullCloud'),
+    cloudUserAvatar: document.getElementById('cloudUserAvatar'),
+    cloudUserAvatarFallback: document.getElementById('cloudUserAvatarFallback'),
+    cloudUserName: document.getElementById('cloudUserName'),
+    cloudUserEmail: document.getElementById('cloudUserEmail'),
+    cloudBadgeLive: document.getElementById('cloudBadgeLive'),
+    cloudSyncDetailStatus: document.getElementById('cloudSyncDetailStatus'),
+    cloudLastSyncTime: document.getElementById('cloudLastSyncTime'),
+
+    syncConflictModal: document.getElementById('syncConflictModal'),
+    conflictLocalSummary: document.getElementById('conflictLocalSummary'),
+    conflictCloudSummary: document.getElementById('conflictCloudSummary'),
+    btnMergeSync: document.getElementById('btnMergeSync'),
+    btnUseCloudSync: document.getElementById('btnUseCloudSync'),
+    btnUseLocalSync: document.getElementById('btnUseLocalSync')
   };
 
   // ---------- Theme Mode ----------
@@ -701,6 +756,12 @@
   function renderBackupReminderBanner() {
     if (!el.backupReminderBanner) return;
 
+    // Cloud auto-backup active -> no need to nag with local manual backup banner
+    if (cloudState.user && cloudState.ready) {
+      el.backupReminderBanner.classList.add('hidden');
+      return;
+    }
+
     const recordCount = Object.keys(state.records).length;
     if (recordCount === 0) {
       el.backupReminderBanner.classList.add('hidden');
@@ -744,6 +805,346 @@
     el.backupReminderTitle.textContent = title;
     el.backupReminderSub.textContent = sub;
     el.backupReminderBanner.classList.toggle('hidden', !shouldShow);
+  }
+
+  // ---------- v2.00 Cloud Auto-Backup & Sync Engine ----------
+
+  function buildCloudPayload() {
+    return {
+      workerName: state.workerName || '',
+      theme: state.theme || 'navy',
+      updatedAt: state.updatedAt || new Date().toISOString(),
+      mandatoryHoursByMonth: state.mandatoryHoursByMonth || {},
+      totalAnnualLeaveByYear: state.totalAnnualLeaveByYear || {},
+      records: state.records || {}
+    };
+  }
+
+  function hasMeaningfulData(dataObj) {
+    if (!dataObj || typeof dataObj !== 'object') return false;
+    const recCount = dataObj.records ? Object.keys(dataObj.records).length : 0;
+    const hasWorker = Boolean(dataObj.workerName && dataObj.workerName.trim());
+    const hasMandatory = dataObj.mandatoryHoursByMonth && Object.keys(dataObj.mandatoryHoursByMonth).length > 0;
+    const hasLeave = dataObj.totalAnnualLeaveByYear && Object.keys(dataObj.totalAnnualLeaveByYear).length > 0;
+    return recCount > 0 || hasWorker || hasMandatory || hasLeave;
+  }
+
+  function applyCloudDataToLocal(cloudData) {
+    if (!cloudData || typeof cloudData !== 'object') return;
+    state = {
+      workerName: typeof cloudData.workerName === 'string' ? cloudData.workerName : '',
+      theme: cloudData.theme && THEME_META[cloudData.theme] ? cloudData.theme : (state.theme || 'navy'),
+      updatedAt: typeof cloudData.updatedAt === 'string' ? cloudData.updatedAt : new Date().toISOString(),
+      lastCloudSyncAt: new Date().toISOString(),
+      pendingCloudUpload: false,
+      lastBackupAt: new Date().toISOString(),
+      backupSnoozeUntil: null,
+      dirtySinceBackup: 0,
+      mandatoryHoursByMonth:
+        cloudData.mandatoryHoursByMonth && typeof cloudData.mandatoryHoursByMonth === 'object'
+          ? { ...cloudData.mandatoryHoursByMonth }
+          : {},
+      totalAnnualLeaveByYear:
+        cloudData.totalAnnualLeaveByYear && typeof cloudData.totalAnnualLeaveByYear === 'object'
+          ? { ...cloudData.totalAnnualLeaveByYear }
+          : {},
+      records:
+        cloudData.records && typeof cloudData.records === 'object'
+          ? JSON.parse(JSON.stringify(cloudData.records))
+          : {}
+    };
+    saveState({ skipCloud: true, touchUpdatedAt: false });
+    applyTheme(state.theme, false);
+    if (selectedDateKey) loadDraftFromRecord(selectedDateKey);
+    renderAll();
+    renderCloudUI();
+  }
+
+  function mergeLocalAndCloud(localData, cloudData) {
+    const localTime = localData.updatedAt ? new Date(localData.updatedAt).getTime() : 0;
+    const cloudTime = cloudData.updatedAt ? new Date(cloudData.updatedAt).getTime() : 0;
+    const preferLocal = localTime >= cloudTime;
+
+    const mergedRecords = preferLocal
+      ? { ...(cloudData.records || {}), ...(localData.records || {}) }
+      : { ...(localData.records || {}), ...(cloudData.records || {}) };
+
+    const mergedMandatory = preferLocal
+      ? { ...(cloudData.mandatoryHoursByMonth || {}), ...(localData.mandatoryHoursByMonth || {}) }
+      : { ...(localData.mandatoryHoursByMonth || {}), ...(cloudData.mandatoryHoursByMonth || {}) };
+
+    const mergedLeave = preferLocal
+      ? { ...(cloudData.totalAnnualLeaveByYear || {}), ...(localData.totalAnnualLeaveByYear || {}) }
+      : { ...(localData.totalAnnualLeaveByYear || {}), ...(cloudData.totalAnnualLeaveByYear || {}) };
+
+    return {
+      workerName: preferLocal
+        ? (localData.workerName || cloudData.workerName || '')
+        : (cloudData.workerName || localData.workerName || ''),
+      theme: preferLocal
+        ? (localData.theme || cloudData.theme || 'navy')
+        : (cloudData.theme || localData.theme || 'navy'),
+      updatedAt: new Date().toISOString(),
+      mandatoryHoursByMonth: mergedMandatory,
+      totalAnnualLeaveByYear: mergedLeave,
+      records: mergedRecords
+    };
+  }
+
+  function formatShortTime(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function renderCloudUI() {
+    const pill = el.btnOpenCloud;
+    const text = el.cloudStatusText;
+    if (!pill || !text) return;
+
+    pill.classList.remove('state-setup', 'state-ready', 'state-syncing', 'state-synced', 'state-offline');
+
+    const cloudApi = window.LetsGoHomeCloud;
+    const effective = cloudApi ? cloudApi.getEffectiveConfig() : { source: 'none', config: null };
+    const isOnline = navigator.onLine !== false;
+
+    if (!cloudState.configured) {
+      pill.classList.add('state-setup');
+      text.textContent = '☁️ 클라우드 백업 설정 필요';
+    } else if (!cloudState.ready) {
+      pill.classList.add('state-offline');
+      text.textContent = isOnline ? '☁️ 클라우드 연결 확인 중...' : '📴 오프라인 모드 (로컬 저장 중)';
+    } else if (!cloudState.user) {
+      pill.classList.add('state-ready');
+      text.textContent = '☁️ Google 로그인으로 자동 백업 시작';
+    } else if (cloudState.syncing) {
+      pill.classList.add('state-syncing');
+      text.textContent = '🔄 클라우드 자동 백업 중...';
+    } else if (!isOnline || state.pendingCloudUpload) {
+      pill.classList.add('state-offline');
+      text.textContent = '📴 오프라인 대기 (연결 시 자동 백업)';
+    } else {
+      pill.classList.add('state-synced');
+      const hhmm = formatShortTime(state.lastCloudSyncAt);
+      text.textContent = hhmm ? `☁️ Google 자동 백업됨 · ${hhmm}` : '☁️ Google 자동 백업 활성';
+    }
+
+    // Modal views
+    el.cloudUnconfiguredView.classList.toggle('hidden', cloudState.configured);
+    el.cloudSignedOutView.classList.toggle('hidden', !cloudState.configured || Boolean(cloudState.user));
+    el.cloudSignedInView.classList.toggle('hidden', !cloudState.configured || !cloudState.user);
+
+    if (el.btnResetManualConfigOut) {
+      el.btnResetManualConfigOut.classList.toggle('hidden', effective.source !== 'manual');
+    }
+
+    if (cloudState.user) {
+      const u = cloudState.user;
+      el.cloudUserName.textContent = u.displayName || 'Google 사용자';
+      el.cloudUserEmail.textContent = u.email || '';
+
+      if (u.photoURL) {
+        el.cloudUserAvatar.src = u.photoURL;
+        el.cloudUserAvatar.classList.remove('hidden');
+        el.cloudUserAvatarFallback.classList.add('hidden');
+      } else {
+        el.cloudUserAvatar.classList.add('hidden');
+        el.cloudUserAvatarFallback.textContent = (u.displayName || u.email || 'G').charAt(0).toUpperCase();
+        el.cloudUserAvatarFallback.classList.remove('hidden');
+      }
+
+      if (cloudState.syncing) {
+        el.cloudSyncDetailStatus.textContent = '동기화 중...';
+        el.cloudBadgeLive.textContent = '동기화 중';
+      } else if (!isOnline || state.pendingCloudUpload) {
+        el.cloudSyncDetailStatus.textContent = '오프라인 대기 (연결 시 자동 업로드)';
+        el.cloudBadgeLive.textContent = '대기 중';
+      } else {
+        el.cloudSyncDetailStatus.textContent = '최신 상태 (실시간 자동 백업)';
+        el.cloudBadgeLive.textContent = '자동 백업 ON';
+      }
+      el.cloudLastSyncTime.textContent = formatBackupTimestamp(state.lastCloudSyncAt);
+    }
+
+    renderBackupReminderBanner();
+  }
+
+  function scheduleCloudUpload() {
+    if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+    if (!cloudState.user || !window.LetsGoHomeCloud || !window.LetsGoHomeCloud.isReady()) return;
+
+    if (navigator.onLine === false) {
+      renderCloudUI();
+      return;
+    }
+
+    cloudSyncTimer = setTimeout(() => {
+      flushCloudUpload(true);
+    }, 650);
+  }
+
+  async function flushCloudUpload(silent = true) {
+    const cloudApi = window.LetsGoHomeCloud;
+    if (!cloudState.user || !cloudApi || !cloudApi.isReady()) return false;
+    if (navigator.onLine === false) {
+      renderCloudUI();
+      if (!silent) showToast('오프라인 상태입니다. 인터넷 연결 시 자동 백업됩니다.', 'warn');
+      return false;
+    }
+
+    cloudState.syncing = true;
+    renderCloudUI();
+
+    try {
+      const payload = buildCloudPayload();
+      await cloudApi.pushCloudState(cloudState.user.uid, payload);
+      const nowIso = new Date().toISOString();
+      state.lastCloudSyncAt = nowIso;
+      state.lastBackupAt = nowIso;
+      state.pendingCloudUpload = false;
+      state.dirtySinceBackup = 0;
+      saveState({ skipCloud: true, touchUpdatedAt: false });
+      cloudState.syncing = false;
+      cloudState.lastError = null;
+      renderCloudUI();
+      if (!silent) showToast('☁️ 클라우드에 최신 기록을 백업했습니다.');
+      return true;
+    } catch (err) {
+      cloudState.syncing = false;
+      cloudState.lastError = err;
+      renderCloudUI();
+      if (!silent) {
+        showToast('클라우드 백업 실패: ' + ((err && err.message) || '권한 또는 네트워크를 확인해 주세요.'), 'warn', 2800);
+      }
+      return false;
+    }
+  }
+
+  function openSyncConflictModal(cloudData) {
+    cloudState.pendingConflictCloudData = cloudData;
+    const localCount = Object.keys(state.records || {}).length;
+    const cloudCount = cloudData && cloudData.records ? Object.keys(cloudData.records).length : 0;
+    el.conflictLocalSummary.textContent = `${localCount}일 기록 (${formatBackupTimestamp(state.updatedAt)})`;
+    el.conflictCloudSummary.textContent = `${cloudCount}일 기록 (${formatBackupTimestamp(cloudData.updatedAt)})`;
+    openModal('syncConflictModal');
+  }
+
+  async function handleSignedInInitialSync(user) {
+    const cloudApi = window.LetsGoHomeCloud;
+    if (!user || !cloudApi || !cloudApi.isReady()) return;
+
+    cloudState.syncing = true;
+    renderCloudUI();
+
+    try {
+      const cloudData = await cloudApi.fetchCloudState(user.uid);
+      const localHas = hasMeaningfulData(state);
+      const cloudHas = hasMeaningfulData(cloudData);
+
+      if (cloudHas && !localHas) {
+        // New device or cleared browser storage -> Auto restore 100%!
+        applyCloudDataToLocal(cloudData);
+        showToast('☁️ 클라우드에서 근무·연차 기록을 자동 복구했습니다!', 'info', 2500);
+      } else if (!cloudHas && localHas) {
+        // First cloud backup of existing local data
+        await flushCloudUpload(true);
+        showToast('☁️ 현재 기기의 기록을 클라우드에 첫 자동 백업했습니다!', 'info', 2500);
+      } else if (cloudHas && localHas) {
+        const sameTimestamp = Boolean(cloudData.updatedAt && state.updatedAt && cloudData.updatedAt === state.updatedAt);
+        if (sameTimestamp) {
+          state.lastCloudSyncAt = new Date().toISOString();
+          state.pendingCloudUpload = false;
+          saveState({ skipCloud: true, touchUpdatedAt: false });
+        } else if (!state.pendingCloudUpload && cloudData.updatedAt && (!state.updatedAt || cloudData.updatedAt > state.updatedAt)) {
+          // Cloud is cleanly newer with no unsynced local edits -> auto update
+          applyCloudDataToLocal(cloudData);
+          showToast('☁️ 다른 기기에서 수정된 최신 기록을 불러왔습니다.');
+        } else if (state.pendingCloudUpload && (!cloudData.updatedAt || (state.updatedAt && state.updatedAt > cloudData.updatedAt))) {
+          // Local was edited offline and is newer -> push
+          await flushCloudUpload(true);
+          showToast('☁️ 오프라인 변경 사항을 클라우드에 동기화했습니다.');
+        } else {
+          // Both sides diverged -> let user safely merge or choose
+          openSyncConflictModal(cloudData);
+        }
+      } else {
+        // Both empty -> ready for future auto-backups
+        state.lastCloudSyncAt = new Date().toISOString();
+        state.pendingCloudUpload = false;
+        saveState({ skipCloud: true, touchUpdatedAt: false });
+      }
+
+      // Subscribe to real-time updates from other devices
+      cloudApi.subscribeCloudState(user.uid, (remoteData) => {
+        if (!remoteData || !remoteData.updatedAt) return;
+        if (remoteData.updatedAt === state.updatedAt) return;
+        if (state.pendingCloudUpload) return;
+        if (!state.updatedAt || remoteData.updatedAt > state.updatedAt) {
+          applyCloudDataToLocal(remoteData);
+          showToast('☁️ 다른 기기의 변경 사항이 자동 반영되었습니다.');
+        }
+      });
+    } catch (err) {
+      console.error('Initial cloud sync failed:', err);
+      showToast('클라우드 동기화 확인 중 오류가 발생했습니다. Firestore 보안 규칙과 네트워크를 확인해 주세요.', 'warn', 3000);
+    } finally {
+      cloudState.syncing = false;
+      renderCloudUI();
+    }
+  }
+
+  function parseFirebaseConfigInput(rawText) {
+    const trimmed = String(rawText || '').trim();
+    if (!trimmed) {
+      throw new Error('Firebase 설정 내용을 붙여넣어 주세요.');
+    }
+    // Extract object literal between first { and last }
+    const start = trimmed.indexOf('{');
+    const end = trimmed.lastIndexOf('}');
+    if (start === -1 || end === -1 || end <= start) {
+      throw new Error('중괄호 { ... } 형태의 firebaseConfig 내용을 붙여넣어 주세요.');
+    }
+    const objBody = trimmed.slice(start, end + 1);
+    try {
+      return JSON.parse(objBody);
+    } catch {
+      // Allow JS object literal with unquoted keys / single quotes copied directly from Firebase Console
+      const normalized = objBody
+        .replace(/\/\/[^\n]*/g, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/'/g, '"')
+        .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+        .replace(/,\s*}/g, '}');
+      return JSON.parse(normalized);
+    }
+  }
+
+  async function initCloudIntegration() {
+    const cloudApi = window.LetsGoHomeCloud;
+    if (!cloudApi) return;
+
+    cloudState.configured = cloudApi.isConfigured();
+    renderCloudUI();
+
+    await cloudApi.init({
+      onStatus: (status) => {
+        cloudState.configured = Boolean(status.configured);
+        cloudState.ready = Boolean(status.ready);
+        renderCloudUI();
+      },
+      onAuthChange: (user) => {
+        const prevUid = cloudState.user ? cloudState.user.uid : null;
+        cloudState.user = user || null;
+        renderCloudUI();
+        if (user && user.uid !== prevUid) {
+          handleSignedInInitialSync(user);
+        }
+      },
+      onAuthError: (msg) => {
+        showToast(msg, 'warn', 3200);
+      }
+    });
   }
 
   // ---------- Toast Notification (Exact 2000ms) ----------
@@ -1448,7 +1849,7 @@
     const payload = JSON.stringify(
       {
         app: "Let's go Home",
-        version: '1.00',
+        version: '2.00',
         exportedAt: nowIso,
         data: state
       },
@@ -1773,6 +2174,141 @@
       renderBackupStatusUI();
       openModal('settingsModal');
     });
+    if (el.btnOpenCloudFromSettings) {
+      el.btnOpenCloudFromSettings.addEventListener('click', () => {
+        closeModal('settingsModal');
+        renderCloudUI();
+        openModal('cloudModal');
+      });
+    }
+
+    // v2.00 Cloud Modal & Google Login Events
+    if (el.btnOpenCloud) {
+      el.btnOpenCloud.addEventListener('click', () => {
+        renderCloudUI();
+        openModal('cloudModal');
+      });
+    }
+
+    if (el.btnSaveManualConfig) {
+      el.btnSaveManualConfig.addEventListener('click', async () => {
+        try {
+          const parsed = parseFirebaseConfigInput(el.inputManualFirebaseConfig.value);
+          window.LetsGoHomeCloud.saveManualConfig(parsed);
+          el.inputManualFirebaseConfig.value = '';
+          showToast('Firebase 설정이 저장되었습니다. 연결 중...');
+          await initCloudIntegration();
+        } catch (err) {
+          showToast((err && err.message) || '설정 형식을 확인해 주세요.', 'warn', 2800);
+        }
+      });
+    }
+
+    if (el.btnResetManualConfigOut) {
+      el.btnResetManualConfigOut.addEventListener('click', () => {
+        window.LetsGoHomeCloud.clearManualConfig();
+        cloudState.configured = window.LetsGoHomeCloud.isConfigured();
+        cloudState.ready = false;
+        renderCloudUI();
+        showToast('임시 Firebase 설정이 초기화되었습니다.');
+      });
+    }
+
+    if (el.btnGoogleSignIn) {
+      el.btnGoogleSignIn.addEventListener('click', async () => {
+        el.btnGoogleSignIn.disabled = true;
+        try {
+          await window.LetsGoHomeCloud.signInWithGoogle();
+        } catch (err) {
+          showToast((err && err.message) || '구글 로그인에 실패했습니다.', 'warn', 3200);
+        } finally {
+          el.btnGoogleSignIn.disabled = false;
+        }
+      });
+    }
+
+    if (el.btnGoogleSignOut) {
+      el.btnGoogleSignOut.addEventListener('click', async () => {
+        try {
+          await window.LetsGoHomeCloud.signOut();
+          cloudState.user = null;
+          renderCloudUI();
+          showToast('Google 로그아웃 되었습니다. 기기 기록은 유지됩니다.');
+        } catch (err) {
+          showToast('로그아웃 중 오류가 발생했습니다.', 'warn');
+        }
+      });
+    }
+
+    if (el.btnSyncNow) {
+      el.btnSyncNow.addEventListener('click', () => flushCloudUpload(false));
+    }
+
+    if (el.btnPullCloud) {
+      el.btnPullCloud.addEventListener('click', async () => {
+        if (!cloudState.user || !window.LetsGoHomeCloud) return;
+        cloudState.syncing = true;
+        renderCloudUI();
+        try {
+          const cloudData = await window.LetsGoHomeCloud.fetchCloudState(cloudState.user.uid);
+          if (!hasMeaningfulData(cloudData)) {
+            showToast('클라우드에 저장된 백업 기록이 아직 없습니다.', 'warn');
+          } else {
+            applyCloudDataToLocal(cloudData);
+            showToast('☁️ 클라우드의 최신 기록을 불러왔습니다.');
+          }
+        } catch (err) {
+          showToast('클라우드 데이터를 불러오지 못했습니다.', 'warn');
+        } finally {
+          cloudState.syncing = false;
+          renderCloudUI();
+        }
+      });
+    }
+
+    // Sync Conflict Resolution Buttons
+    if (el.btnMergeSync) {
+      el.btnMergeSync.addEventListener('click', async () => {
+        const cloudData = cloudState.pendingConflictCloudData;
+        if (!cloudData) return;
+        const merged = mergeLocalAndCloud(state, cloudData);
+        applyCloudDataToLocal(merged);
+        cloudState.pendingConflictCloudData = null;
+        closeModal('syncConflictModal');
+        await flushCloudUpload(true);
+        showToast('🔀 두 기기의 기록을 병합해 클라우드에 백업했습니다.');
+      });
+    }
+
+    if (el.btnUseCloudSync) {
+      el.btnUseCloudSync.addEventListener('click', () => {
+        const cloudData = cloudState.pendingConflictCloudData;
+        if (!cloudData) return;
+        applyCloudDataToLocal(cloudData);
+        cloudState.pendingConflictCloudData = null;
+        closeModal('syncConflictModal');
+        showToast('☁️ 클라우드 기록으로 복구했습니다.');
+      });
+    }
+
+    if (el.btnUseLocalSync) {
+      el.btnUseLocalSync.addEventListener('click', async () => {
+        cloudState.pendingConflictCloudData = null;
+        closeModal('syncConflictModal');
+        await flushCloudUpload(false);
+      });
+    }
+
+    // Auto-flush pending cloud uploads when phone reconnects to Internet
+    window.addEventListener('online', () => {
+      renderCloudUI();
+      if (cloudState.user && state.pendingCloudUpload) {
+        flushCloudUpload(true);
+      }
+    });
+    window.addEventListener('offline', () => {
+      renderCloudUI();
+    });
     el.btnExportCsv.addEventListener('click', exportMonthCsv);
     el.btnExportJson.addEventListener('click', () => exportJsonBackup(false));
 
@@ -1820,7 +2356,8 @@
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
     });
-    [el.installModal, el.themeModal, el.settingsModal, el.exitModal, el.resetConfirmModal].forEach((backdrop) => {
+    [el.installModal, el.themeModal, el.settingsModal, el.exitModal, el.resetConfirmModal, el.cloudModal, el.syncConflictModal].forEach((backdrop) => {
+      if (!backdrop) return;
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop) backdrop.classList.add('hidden');
       });
@@ -1859,5 +2396,6 @@
   bindEvents();
   renderAll();
   requestPersistentStorage();
+  initCloudIntegration();
   registerServiceWorker();
 })();
