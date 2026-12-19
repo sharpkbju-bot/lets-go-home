@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1636" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Let's go Home" />
+  <meta name="description" content="매일 출·퇴근, 휴식, 기타 시간과 휴가를 기록해 월 업무 시간과 잔여 근로 시간을 계산하는 앱" />
+
+  <title>Let's go Home</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-top-row">
+        <div class="header-left-group">
+          <button type="button" id="btnOpenSettings" class="icon-btn" aria-label="백업 및 설정" title="백업 및 설정">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </button>
+          <button type="button" id="btnOpenTheme" class="icon-btn" aria-label="테마 모드 변경" title="테마 모드 변경">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/>
+              <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/>
+              <circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/>
+              <circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none"/>
+              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.75 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/>
+            </svg>
+          </button>
+        </div>
+
+        <h1 class="app-title">Let's go Home</h1>
+
+        <button type="button" id="btnInstallApp" class="install-pill" aria-label="스마트폰 앱 설치" title="스마트폰 앱 설치">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/>
+            <line x1="12" y1="18" x2="12.01" y2="18"/>
+          </svg>
+          <span>앱 설치</span>
+        </button>
+      </div>
+
+      <!-- Worker & Mandatory Hours Editable Bar -->
+      <div class="profile-bar">
+        <label class="profile-field worker-field" for="workerNameInput">
+          <span class="field-caption">Worker</span>
+          <div class="inline-input-wrap">
+            <input
+              type="text"
+              id="workerNameInput"
+              class="inline-input"
+              placeholder="이름"
+              maxlength="16"
+              autocomplete="off"
+            />
+            <span class="input-suffix">프로</span>
+          </div>
+        </label>
+
+        <label class="profile-field mandatory-field" for="mandatoryHoursInput">
+          <span class="field-caption">의무 근로 시간</span>
+          <div class="inline-input-wrap">
+            <input
+              type="number"
+              id="mandatoryHoursInput"
+              class="inline-input num-input"
+              min="1"
+              max="744"
+              step="1"
+              inputmode="numeric"
+              value="160"
+            />
+            <span class="input-suffix">시간</span>
+          </div>
+        </label>
+      </div>
+
+      <!-- Month Navigation (Matches reference < Jan 2019 >) -->
+      <div class="calendar-nav">
+        <button type="button" id="btnPrevMonth" class="nav-arrow" aria-label="이전 달">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+        </button>
+
+        <div class="month-title-group">
+          <button type="button" id="btnCurrentMonthLabel" class="month-label" title="오늘 날짜가 있는 달로 이동">
+            2026년 12월
+          </button>
+          <button type="button" id="btnGoToday" class="today-chip">오늘</button>
+        </div>
+
+        <button type="button" id="btnNextMonth" class="nav-arrow" aria-label="다음 달">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Calendar Section -->
+    <section class="calendar-section" aria-label="월간 캘린더">
+      <div class="weekday-bar" role="row">
+        <span class="weekday sun">일</span>
+        <span class="weekday">월</span>
+        <span class="weekday">화</span>
+        <span class="weekday">수</span>
+        <span class="weekday">목</span>
+        <span class="weekday">금</span>
+        <span class="weekday sat">토</span>
+      </div>
+
+      <div id="calendarGrid" class="calendar-grid" role="grid"></div>
+
+      <!-- Color Legend -->
+      <div class="calendar-legend" aria-label="캘린더 색상 안내">
+        <span class="legend-item"><i class="dot dot-over"></i>8h 초과</span>
+        <span class="legend-item"><i class="dot dot-exact"></i>8h 정확</span>
+        <span class="legend-item"><i class="dot dot-under"></i>8h 미만</span>
+        <span class="legend-item"><i class="dot dot-leave"></i>연차·공가</span>
+        <span class="legend-item"><i class="dot dot-half"></i>반차</span>
+      </div>
+    </section>
+
+    <!-- Date Selection Action Panel (Hidden when no date is selected) -->
+    <section id="dateActionPanel" class="date-action-panel hidden" aria-live="polite">
+      <div class="action-panel-header">
+        <div class="selected-date-meta">
+          <span id="selectedDateLabel" class="selected-date-title">2026년 12월 19일 (토)</span>
+          <span id="selectedDateBadge" class="selected-date-badge">미입력</span>
+        </div>
+        <button type="button" id="btnCloseDatePanel" class="close-circle-btn" aria-label="날짜 선택 닫기" title="선택 해제">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Two Columns: 업무 / 휴가 -->
+      <div class="mode-columns">
+        <button type="button" id="btnColWork" class="mode-col-btn" aria-expanded="false">
+          <span class="mode-col-icon">💼</span>
+          <span class="mode-col-text">
+            <strong>업무</strong>
+            <small id="workColSub">출근·휴식·퇴근·기타 입력</small>
+          </span>
+        </button>
+
+        <button type="button" id="btnColLeave" class="mode-col-btn" aria-expanded="false">
+          <span class="mode-col-icon">🌴</span>
+          <span class="mode-col-text">
+            <strong>휴가</strong>
+            <small id="leaveColSub">연차·반차·공가 선택</small>
+          </span>
+        </button>
+      </div>
+
+      <!-- Work Input Fields (Shown only when '업무' column is tapped) -->
+      <div id="workInputArea" class="sub-input-area hidden">
+        <div id="workFullLeaveNotice" class="info-banner hidden">
+          연차/공가(8시간 인정)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 '없음' 또는 '반차'로 변경해 주세요.
+        </div>
+
+        <div id="workHalfLeaveNotice" class="info-banner accent-amber hidden">
+          <span id="halfLeaveNoticeText">반차(4시간) 적용 중 — 아래에 당일 실근무 시간을 함께 입력하면 자동 합산됩니다.</span>
+        </div>
+
+        <div id="workFormFields" class="work-form-fields">
+          <!-- 출근 & 퇴근 -->
+          <div class="input-row-2col">
+            <div class="form-group">
+              <div class="form-label-row">
+                <label for="inputClockIn">출근</label>
+                <button type="button" class="mini-now-btn" data-target="inputClockIn">현재</button>
+              </div>
+              <input type="time" id="inputClockIn" class="time-input" />
+            </div>
+
+            <div class="form-group">
+              <div class="form-label-row">
+                <label for="inputClockOut">퇴근</label>
+                <button type="button" class="mini-now-btn" data-target="inputClockOut">현재</button>
+              </div>
+              <input type="time" id="inputClockOut" class="time-input" />
+            </div>
+          </div>
+
+          <label class="nextday-toggle" for="inputNextDay">
+            <input type="checkbox" id="inputNextDay" />
+            <span>익일 퇴근 (자정 00:00 이후 퇴근 시 체크)</span>
+          </label>
+
+          <!-- 휴식 (분 단위, 다건 추가 및 수정 가능) -->
+          <div class="form-group">
+            <div class="form-label-row">
+              <label for="inputBreakMinutes">휴식 (분)</label>
+              <span id="breakSumLive" class="live-sum-tag">합계 0분</span>
+            </div>
+            <div class="multi-entry-row">
+              <input
+                type="number"
+                id="inputBreakMinutes"
+                class="num-entry-input"
+                placeholder="분 입력 (예: 30)"
+                min="0"
+                max="720"
+                inputmode="numeric"
+              />
+              <button type="button" id="btnAddBreak" class="add-entry-btn">+ 추가</button>
+            </div>
+            <div class="quick-chips">
+              <button type="button" class="quick-chip" data-kind="break" data-min="10">+10분</button>
+              <button type="button" class="quick-chip" data-kind="break" data-min="15">+15분</button>
+              <button type="button" class="quick-chip" data-kind="break" data-min="30">+30분</button>
+              <button type="button" class="quick-chip" data-kind="break" data-min="60">+60분</button>
+            </div>
+            <div id="breakEntryList" class="entry-chip-list"></div>
+          </div>
+
+          <!-- 기타 (분 단위, 다건 추가 및 수정 가능) -->
+          <div class="form-group">
+            <div class="form-label-row">
+              <label for="inputOtherMinutes">기타 (분)</label>
+              <span id="otherSumLive" class="live-sum-tag">합계 0분</span>
+            </div>
+            <div class="multi-entry-row">
+              <input
+                type="number"
+                id="inputOtherMinutes"
+                class="num-entry-input"
+                placeholder="분 입력 (예: 10)"
+                min="0"
+                max="720"
+                inputmode="numeric"
+              />
+              <button type="button" id="btnAddOther" class="add-entry-btn">+ 추가</button>
+            </div>
+            <div class="quick-chips">
+              <button type="button" class="quick-chip" data-kind="other" data-min="10">+10분</button>
+              <button type="button" class="quick-chip" data-kind="other" data-min="15">+15분</button>
+              <button type="button" class="quick-chip" data-kind="other" data-min="30">+30분</button>
+            </div>
+            <div id="otherEntryList" class="entry-chip-list"></div>
+          </div>
+
+          <!-- Live Calculation Preview -->
+          <div id="workPreviewBox" class="work-preview-box hidden">
+            <span id="workPreviewText"></span>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="form-actions">
+            <button type="button" id="btnClearDay" class="btn-secondary-danger">기록 삭제</button>
+            <button type="button" id="btnSaveWork" class="btn-primary-save">저장하기</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Leave Dropdown Area (Shown only when '휴가' column is tapped) -->
+      <div id="leaveInputArea" class="sub-input-area hidden">
+        <div class="form-group">
+          <label for="selectLeaveType" class="leave-select-label">휴가 종류 선택</label>
+          <div class="select-wrap">
+            <select id="selectLeaveType" class="leave-select">
+              <option value="">없음 (휴가 선택 해제)</option>
+              <option value="연차">연차 (8시간 인정)</option>
+              <option value="오전 반차">오전 반차 (4시간 인정 + 오후 근무 가능)</option>
+              <option value="오후 반차">오후 반차 (4시간 인정 + 오전 근무 가능)</option>
+              <option value="공가">공가 (8시간 인정)</option>
+            </select>
+            <svg class="select-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </div>
+          <p id="leaveHelpText" class="leave-help-text">휴가를 선택하면 해당 날짜의 업무 시간에 자동 반영됩니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom "업무 시간 Information" Card -->
+    <section class="info-section" aria-label="업무 시간 Information">
+      <div class="section-divider-bar">
+        <div class="divider-title-wrap">
+          <span class="section-title">업무 시간 Information</span>
+          <span id="infoMonthScope" class="scope-badge">2026년 12월</span>
+        </div>
+        <button type="button" id="btnJumpToTodayInfo" class="mini-reset-btn hidden">오늘 보기</button>
+      </div>
+
+      <div class="info-card-body">
+        <!-- Monthly Summary Grid -->
+        <div class="summary-grid">
+          <div class="stat-card accent-cyan">
+            <span class="stat-label">총 업무 수행 시간</span>
+            <strong id="statTotalWork" class="stat-value">0시간 0분</strong>
+            <span id="statWorkDaysSub" class="stat-sub">기록 0일</span>
+          </div>
+
+          <div class="stat-card accent-blue">
+            <span class="stat-label">일 평균 업무 시간</span>
+            <strong id="statAvgWork" class="stat-value">0시간 0분</strong>
+            <span class="stat-sub">일 기준 8시간</span>
+          </div>
+
+          <div class="stat-card accent-amber">
+            <span class="stat-label">잔여 근로 시간</span>
+            <strong id="statRemainingWork" class="stat-value">160시간 0분</strong>
+            <span id="statRemainingSub" class="stat-sub">의무 160시간 기준</span>
+          </div>
+
+          <div class="stat-card accent-delta" id="statDeltaCard">
+            <span class="stat-label">8시간 기준 누적</span>
+            <strong id="statOverUnder" class="stat-value">0분</strong>
+            <span id="statOverUnderSub" class="stat-sub">초과 / 부족 합계</span>
+          </div>
+        </div>
+
+        <!-- Daily Highlight Card ("오늘 업무 시간") -->
+        <div class="today-highlight-card">
+          <div class="today-card-left">
+            <span id="dailyDateNum" class="big-day-num">19</span>
+            <span id="dailyDayWeek" class="big-day-week">SAT</span>
+          </div>
+          <div class="today-card-main">
+            <div class="today-card-top">
+              <span id="dailyWorkTitle" class="today-title">오늘 업무 시간</span>
+              <span id="dailyLeaveTag" class="daily-leave-tag hidden"></span>
+            </div>
+            <strong id="statTodayWork" class="today-big-value">미입력</strong>
+            <span id="statExpectedOut" class="expected-out-text hidden"></span>
+          </div>
+        </div>
+
+        <!-- Daily 4-Field Cards (출근, 휴식, 퇴근, 기타) -->
+        <div class="daily-fields-grid">
+          <div class="daily-field-card card-cyan">
+            <div class="df-header">
+              <span class="df-dot"></span>
+              <span class="df-label">출근</span>
+            </div>
+            <strong id="infoClockIn" class="df-value">--:--</strong>
+          </div>
+
+          <div class="daily-field-card card-amber">
+            <div class="df-header">
+              <span class="df-dot"></span>
+              <span class="df-label">휴식</span>
+            </div>
+            <strong id="infoBreak" class="df-value">0분</strong>
+            <span id="infoBreakSub" class="df-sub"></span>
+          </div>
+
+          <div class="daily-field-card card-pink">
+            <div class="df-header">
+              <span class="df-dot"></span>
+              <span class="df-label">퇴근</span>
+            </div>
+            <strong id="infoClockOut" class="df-value">--:--</strong>
+          </div>
+
+          <div class="daily-field-card card-purple">
+            <div class="df-header">
+              <span class="df-dot"></span>
+              <span class="df-label">기타</span>
+            </div>
+            <strong id="infoOther" class="df-value">0분</strong>
+            <span id="infoOtherSub" class="df-sub"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Toast Container (Exact 2-second notices) -->
+  <div id="toastContainer" class="toast-container" role="status" aria-live="assertive"></div>
+
+  <!-- Smartphone Install Modal -->
+  <div id="installModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="installModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="installModalTitle">스마트폰에 앱 설치하기</h2>
+        <button type="button" class="modal-close" data-close-modal="installModal" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="nativeInstallArea" class="native-install-box hidden">
+          <p>지금 바로 홈 화면에 <strong>Let's go Home</strong> 앱을 설치할 수 있습니다.</p>
+          <button type="button" id="btnTriggerNativeInstall" class="btn-primary-save full-width">홈 화면에 앱 설치</button>
+        </div>
+
+        <div class="install-steps">
+          <div class="install-os-box">
+            <h3>🤖 Android (Chrome / 삼성 인터넷)</h3>
+            <ol>
+              <li>배포된 HTTPS 주소로 접속합니다.</li>
+              <li>브라우저 우측 상단 <strong>메뉴(⋮)</strong> → <strong>앱 설치</strong> 또는 <strong>홈 화면에 추가</strong>를 선택합니다.</li>
+              <li><strong>설치</strong>를 누르면 홈 화면에 아이콘이 생성됩니다.</li>
+            </ol>
+          </div>
+          <div class="install-os-box">
+            <h3>🍎 iPhone / iPad (Safari)</h3>
+            <ol>
+              <li>Safari로 배포된 주소에 접속합니다.</li>
+              <li>화면 하단 <strong>공유 버튼(□↑)</strong>을 누릅니다.</li>
+              <li><strong>홈 화면에 추가</strong> → 우측 상단 <strong>추가</strong>를 누르면 완료됩니다.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Theme Mode Modal -->
+  <div id="themeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="themeModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="themeModalTitle">테마 모드 선택</h2>
+        <button type="button" class="modal-close" data-close-modal="themeModal" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="settings-desc">원하는 컬러 테마를 선택하면 즉시 적용되고 자동 저장됩니다.</p>
+        <div class="theme-grid">
+          <button type="button" class="theme-option-btn" data-theme-id="navy">
+            <span class="theme-swatch swatch-navy"></span>
+            <span class="theme-option-meta">
+              <strong>네이비 블루</strong>
+              <small>기본 딥 블루 그라데이션</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+
+          <button type="button" class="theme-option-btn" data-theme-id="emerald">
+            <span class="theme-swatch swatch-emerald"></span>
+            <span class="theme-option-meta">
+              <strong>에메랄드 그린</strong>
+              <small>딥 포레스트 &amp; 골드 포인트</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+
+          <button type="button" class="theme-option-btn" data-theme-id="purple">
+            <span class="theme-swatch swatch-purple"></span>
+            <span class="theme-option-meta">
+              <strong>미드나잇 퍼플</strong>
+              <small>딥 바이올렛 &amp; 네온 라벤더</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+
+          <button type="button" class="theme-option-btn" data-theme-id="charcoal">
+            <span class="theme-swatch swatch-charcoal"></span>
+            <span class="theme-option-meta">
+              <strong>차콜 다크</strong>
+              <small>모던 블랙 &amp; 슬레이트 다크</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+
+          <button type="button" class="theme-option-btn" data-theme-id="light">
+            <span class="theme-swatch swatch-light"></span>
+            <span class="theme-option-meta">
+              <strong>클린 라이트</strong>
+              <small>밝고 깔끔한 화이트 모드</small>
+            </span>
+            <span class="theme-check">✓</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Backup & Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">데이터 백업 및 관리</h2>
+        <button type="button" class="modal-close" data-close-modal="settingsModal" aria-label="닫기">&times;</button>
+      </div>
+      <div class="modal-body settings-actions">
+        <p class="settings-desc">모든 기록은 스마트폰 내부에 자동 저장됩니다. 기기 변경이나 브라우저 캐시 삭제에 대비해 백업할 수 있습니다.</p>
+        <button type="button" id="btnExportCsv" class="btn-modal-action">📊 현재 월 엑셀(CSV) 내보내기</button>
+        <button type="button" id="btnExportJson" class="btn-modal-action">💾 전체 데이터 JSON 백업</button>
+        <label class="btn-modal-action file-import-label" for="inputImportJson">
+          📂 JSON 백업 파일 복원
+          <input type="file" id="inputImportJson" accept=".json,application/json" hidden />
+        </label>
+        <button type="button" id="btnResetMonthData" class="btn-modal-danger">🗑 현재 월 기록 전체 초기화</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

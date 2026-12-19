@@ -1,0 +1,26 @@
+{
+  "name": "Let's go Home",
+  "short_name": "Let's go Home",
+  "description": "매일 출·퇴근, 휴식, 기타 시간과 휴가를 기록해 월 업무 시간과 잔여 근로 시간을 계산하는 스마트 근무 관리 앱",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1636",
+  "theme_color": "#0B1636",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
