@@ -10,6 +10,9 @@
   --surface-glass: rgba(11, 24, 58, 0.42);
   --surface-card: rgba(255, 255, 255, 0.11);
   --surface-card-strong: rgba(10, 22, 52, 0.56);
+  --main-card-bg: rgba(9, 20, 50, 0.48);
+  --main-card-border: rgba(255, 255, 255, 0.16);
+  --main-card-shadow: 0 10px 28px rgba(4, 10, 28, 0.32);
   --stat-card-bg: rgba(10, 24, 58, 0.44);
   --modal-bg-top: #13295c;
   --modal-bg-bottom: #0e1e45;
@@ -48,6 +51,8 @@
   --surface-glass: rgba(6, 26, 21, 0.48);
   --surface-card: rgba(255, 255, 255, 0.1);
   --surface-card-strong: rgba(5, 24, 19, 0.62);
+  --main-card-bg: rgba(5, 24, 19, 0.5);
+  --main-card-border: rgba(167, 243, 216, 0.18);
   --stat-card-bg: rgba(6, 28, 22, 0.48);
   --modal-bg-top: #0d3a2f;
   --modal-bg-bottom: #08241d;
@@ -75,6 +80,8 @@
   --surface-glass: rgba(18, 11, 42, 0.48);
   --surface-card: rgba(255, 255, 255, 0.11);
   --surface-card-strong: rgba(17, 10, 40, 0.6);
+  --main-card-bg: rgba(17, 10, 42, 0.5);
+  --main-card-border: rgba(220, 200, 255, 0.18);
   --stat-card-bg: rgba(19, 12, 46, 0.48);
   --modal-bg-top: #2a1a60;
   --modal-bg-bottom: #180f38;
@@ -102,6 +109,8 @@
   --surface-glass: rgba(12, 15, 22, 0.56);
   --surface-card: rgba(255, 255, 255, 0.08);
   --surface-card-strong: rgba(14, 18, 26, 0.72);
+  --main-card-bg: rgba(14, 18, 27, 0.68);
+  --main-card-border: rgba(255, 255, 255, 0.12);
   --stat-card-bg: rgba(15, 19, 28, 0.62);
   --modal-bg-top: #1d2433;
   --modal-bg-bottom: #121620;
@@ -119,17 +128,20 @@
 
 /* Clean Light (Sky White) */
 :root[data-theme="light"] {
-  --outer-bg: #dce6f5;
-  --bg-top: #eef4fc;
-  --bg-mid-1: #f7faff;
-  --bg-mid-2: #ffffff;
-  --bg-bottom: #edf3fb;
+  --outer-bg: #d4e1f4;
+  --bg-top: #e4eefb;
+  --bg-mid-1: #eaf2fc;
+  --bg-mid-2: #edf4fd;
+  --bg-bottom: #e2ecf9;
 
-  --surface-bar: rgba(30, 86, 168, 0.09);
+  --surface-bar: rgba(30, 86, 168, 0.08);
   --surface-glass: rgba(255, 255, 255, 0.88);
   --surface-card: #ffffff;
-  --surface-card-strong: #ffffff;
-  --stat-card-bg: #ffffff;
+  --surface-card-strong: #f6f9fe;
+  --main-card-bg: #ffffff;
+  --main-card-border: rgba(18, 42, 88, 0.1);
+  --main-card-shadow: 0 8px 24px rgba(16, 33, 63, 0.08);
+  --stat-card-bg: #f7faff;
   --modal-bg-top: #ffffff;
   --modal-bg-bottom: #f4f8ff;
   --select-option-bg: #ffffff;
@@ -150,17 +162,20 @@
 
 /* Pure Snow (Minimal Pure White) */
 :root[data-theme="snow"] {
-  --outer-bg: #e5e7eb;
-  --bg-top: #ffffff;
-  --bg-mid-1: #ffffff;
-  --bg-mid-2: #fcfcfd;
-  --bg-bottom: #f4f5f7;
+  --outer-bg: #dde1e7;
+  --bg-top: #eef0f4;
+  --bg-mid-1: #f1f3f6;
+  --bg-mid-2: #f2f4f7;
+  --bg-bottom: #ebedf2;
 
   --surface-bar: #f3f4f6;
   --surface-glass: rgba(255, 255, 255, 0.94);
   --surface-card: #ffffff;
-  --surface-card-strong: #ffffff;
-  --stat-card-bg: #ffffff;
+  --surface-card-strong: #f9fafb;
+  --main-card-bg: #ffffff;
+  --main-card-border: rgba(17, 24, 39, 0.09);
+  --main-card-shadow: 0 8px 24px rgba(17, 24, 39, 0.06);
+  --stat-card-bg: #f9fafb;
   --modal-bg-top: #ffffff;
   --modal-bg-bottom: #f9fafb;
   --select-option-bg: #ffffff;
@@ -181,17 +196,20 @@
 
 /* Warm Cream (Cozy Ivory White) */
 :root[data-theme="cream"] {
-  --outer-bg: #e9e1d2;
-  --bg-top: #fffdf8;
-  --bg-mid-1: #fdf9f0;
-  --bg-mid-2: #faf4e8;
-  --bg-bottom: #f5ecdc;
+  --outer-bg: #e4d9c6;
+  --bg-top: #f4ecde;
+  --bg-mid-1: #f6efe2;
+  --bg-mid-2: #f4ece0;
+  --bg-bottom: #efe4d2;
 
-  --surface-bar: rgba(180, 130, 62, 0.11);
+  --surface-bar: rgba(180, 130, 62, 0.1);
   --surface-glass: rgba(255, 253, 248, 0.92);
   --surface-card: #ffffff;
-  --surface-card-strong: #fffdf9;
-  --stat-card-bg: #ffffff;
+  --surface-card-strong: #fbf7ee;
+  --main-card-bg: #fffdf9;
+  --main-card-border: rgba(92, 64, 34, 0.12);
+  --main-card-shadow: 0 8px 24px rgba(92, 64, 34, 0.08);
+  --stat-card-bg: #faf5eb;
   --modal-bg-top: #fffdf9;
   --modal-bg-bottom: #f8f1e4;
   --select-option-bg: #fffdf9;
@@ -212,17 +230,20 @@
 
 /* Blossom White (Pastel Rose White) */
 :root[data-theme="rose"] {
-  --outer-bg: #f2dce5;
-  --bg-top: #fff9fb;
-  --bg-mid-1: #fff5f8;
-  --bg-mid-2: #fffbfd;
-  --bg-bottom: #fcecf2;
+  --outer-bg: #edd3df;
+  --bg-top: #fae9f0;
+  --bg-mid-1: #fbedf3;
+  --bg-mid-2: #f9eaf1;
+  --bg-bottom: #f6e1eb;
 
-  --surface-bar: rgba(219, 39, 119, 0.08);
+  --surface-bar: rgba(219, 39, 119, 0.07);
   --surface-glass: rgba(255, 250, 252, 0.92);
   --surface-card: #ffffff;
-  --surface-card-strong: #ffffff;
-  --stat-card-bg: #ffffff;
+  --surface-card-strong: #fdf4f8;
+  --main-card-bg: #ffffff;
+  --main-card-border: rgba(131, 24, 67, 0.1);
+  --main-card-shadow: 0 8px 24px rgba(131, 24, 67, 0.07);
+  --stat-card-bg: #fdf5f9;
   --modal-bg-top: #ffffff;
   --modal-bg-bottom: #fdf2f7;
   --select-option-bg: #ffffff;
@@ -255,7 +276,7 @@ html, body {
   color: var(--text-primary);
   background: var(--outer-bg);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
@@ -266,37 +287,51 @@ html, body {
   min-height: 100vh;
   min-height: 100dvh;
   background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid-1) 34%, var(--bg-mid-2) 68%, var(--bg-bottom) 100%);
-  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  padding: calc(14px + env(safe-area-inset-top)) 12px calc(22px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
   position: relative;
-  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* 3 Main Rounded Cards */
+.section-card {
+  background: var(--main-card-bg);
+  border: 1px solid var(--main-card-border);
+  border-radius: 22px;
+  box-shadow: var(--main-card-shadow);
+  backdrop-filter: blur(12px);
+  overflow: clip;
 }
 
 .hidden {
   display: none !important;
 }
 
-/* Header */
+/* Card 1: Header */
 .app-header {
-  padding: calc(14px + env(safe-area-inset-top)) 16px 10px;
+  padding: 14px 14px 14px;
 }
 
 .header-top-row {
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr) 82px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
+  gap: 6px;
   margin-bottom: 14px;
 }
 
 .header-left-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .app-title {
   text-align: center;
-  font-size: 1.2rem;
+  font-size: 1.04rem;
   font-weight: 700;
   letter-spacing: 0.01em;
   color: var(--text-primary);
@@ -304,8 +339,8 @@ html, body {
 }
 
 .icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 31px;
+  height: 31px;
   border-radius: 50%;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.08);
@@ -315,6 +350,15 @@ html, body {
   justify-content: center;
   cursor: pointer;
   transition: background 0.18s ease, transform 0.15s ease;
+}
+
+.icon-btn.is-spinning svg {
+  animation: spinOnce 0.5s linear infinite;
+}
+
+@keyframes spinOnce {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .icon-btn:active {
@@ -327,13 +371,13 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 32px;
-  padding: 0 10px;
+  height: 31px;
+  padding: 0 9px;
   border-radius: 999px;
   border: 1px solid rgba(43, 198, 224, 0.55);
   background: rgba(43, 198, 224, 0.16);
   color: #dffaff;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -350,7 +394,7 @@ html, body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 0;
 }
 
 .profile-field {
@@ -411,12 +455,12 @@ html, body {
   flex-shrink: 0;
 }
 
-/* Calendar Navigation */
+/* Card 2: Calendar Navigation */
 .calendar-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 4px 6px;
+  padding: 12px 12px 10px;
 }
 
 .nav-arrow {
@@ -630,14 +674,13 @@ html, body {
 .dot-leave { background: var(--color-purple); }
 .dot-half { background: var(--color-amber); }
 
-/* Date Selection Action Panel */
+/* Date Selection Action Panel (Inside Card 2) */
 .date-action-panel {
-  margin: 0 12px 14px;
+  margin: 4px 12px 14px;
   background: var(--surface-card-strong);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
   overflow: hidden;
-  backdrop-filter: blur(12px);
   animation: slideDown 0.2s ease-out;
 }
 
@@ -1277,11 +1320,147 @@ html, body {
   min-height: 14px;
 }
 
+/* Card 3: Bottom App Footer & Exit Button */
+.app-footer {
+  padding: 10px 14px 14px;
+}
+
+.btn-exit-app {
+  width: 100%;
+  height: 44px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 45, 100, 0.42);
+  background: rgba(255, 45, 100, 0.14);
+  color: #ffd0dc;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.14s ease;
+}
+
+.btn-exit-app:active {
+  transform: scale(0.985);
+  background: rgba(255, 45, 100, 0.26);
+}
+
+:root[data-color-mode="light"] .btn-exit-app {
+  background: rgba(255, 45, 100, 0.09);
+  border-color: rgba(255, 45, 100, 0.36);
+  color: #be123c;
+}
+
+:root[data-color-mode="light"] .btn-exit-app:active {
+  background: rgba(255, 45, 100, 0.18);
+}
+
+/* Exited Fallback Overlay */
+.exited-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  background: var(--outer-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.exited-card {
+  width: 100%;
+  max-width: 360px;
+  padding: 28px 22px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, var(--modal-bg-top) 0%, var(--modal-bg-bottom) 100%);
+  border: 1px solid var(--border-subtle);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.45);
+  color: var(--text-primary);
+}
+
+.exited-icon {
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+.exited-card h2 {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.exited-card p {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+/* Sticky "맨위로" Button (Floats at bottom-right while scrolling, stops above Exit button) */
+.scroll-top-dock {
+  position: sticky;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  z-index: 1200;
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px 14px 0;
+  pointer-events: none;
+}
+
+.scroll-top-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(10, 24, 58, 0.86);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-family: inherit;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  opacity: 0.88;
+  transition: opacity 0.2s ease, transform 0.15s ease, background 0.2s ease;
+}
+
+.scroll-top-btn.is-scrolled {
+  opacity: 1;
+  border-color: var(--accent-primary);
+}
+
+.scroll-top-btn:active {
+  transform: scale(0.94);
+}
+
+:root[data-color-mode="light"] .scroll-top-btn {
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+  box-shadow: 0 6px 20px rgba(16, 33, 63, 0.16);
+}
+
+:root[data-color-mode="light"] .scroll-top-btn.is-scrolled {
+  border-color: var(--accent-primary);
+  color: var(--light-accent-text);
+}
+
 /* Toast Notification */
 .toast-container {
   position: fixed;
   left: 50%;
-  bottom: calc(24px + env(safe-area-inset-bottom));
+  bottom: calc(68px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   width: calc(100% - 32px);
   max-width: 420px;
@@ -1568,8 +1747,8 @@ html, body {
 }
 
 :root[data-color-mode="light"] .profile-field {
-  background: var(--surface-card);
-  box-shadow: 0 2px 8px rgba(16, 33, 63, 0.05);
+  background: var(--light-input-bg);
+  box-shadow: none;
 }
 
 :root[data-color-mode="light"] .inline-input {

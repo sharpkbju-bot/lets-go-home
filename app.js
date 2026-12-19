@@ -487,6 +487,13 @@
 
     btnOpenSettings: document.getElementById('btnOpenSettings'),
     btnOpenTheme: document.getElementById('btnOpenTheme'),
+    btnRefreshApp: document.getElementById('btnRefreshApp'),
+    btnScrollTop: document.getElementById('btnScrollTop'),
+    btnExitApp: document.getElementById('btnExitApp'),
+    exitModal: document.getElementById('exitModal'),
+    btnConfirmExit: document.getElementById('btnConfirmExit'),
+    exitedScreen: document.getElementById('exitedScreen'),
+    btnReopenApp: document.getElementById('btnReopenApp'),
     themeModal: document.getElementById('themeModal'),
     settingsModal: document.getElementById('settingsModal'),
     btnExportCsv: document.getElementById('btnExportCsv'),
@@ -1396,6 +1403,46 @@
 
     // Theme Picker Modal
     el.btnOpenTheme.addEventListener('click', () => openModal('themeModal'));
+
+    // Refresh App button (checks Service Worker update then reloads)
+    el.btnRefreshApp.addEventListener('click', async () => {
+      el.btnRefreshApp.classList.add('is-spinning');
+      try {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) await reg.update();
+        }
+      } catch (err) {
+        console.warn('SW update check skipped:', err);
+      }
+      window.location.reload();
+    });
+
+    // Floating "맨위로" Button
+    el.btnScrollTop.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    // Bottom "종료" Button
+    el.btnExitApp.addEventListener('click', () => openModal('exitModal'));
+    el.btnConfirmExit.addEventListener('click', () => {
+      saveState();
+      closeModal('exitModal');
+      window.close();
+      // Fallback if browser/PWA blocks window.close()
+      setTimeout(() => {
+        el.exitedScreen.classList.remove('hidden');
+      }, 220);
+    });
+    el.btnReopenApp.addEventListener('click', () => {
+      el.exitedScreen.classList.add('hidden');
+    });
+
+    const syncScrollTopState = () => {
+      el.btnScrollTop.classList.toggle('is-scrolled', window.scrollY > 120);
+    };
+    window.addEventListener('scroll', syncScrollTopState, { passive: true });
+    syncScrollTopState();
     document.querySelectorAll('.theme-option-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const chosen = btn.dataset.themeId;
@@ -1434,7 +1481,7 @@
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
     });
-    [el.installModal, el.themeModal, el.settingsModal].forEach((backdrop) => {
+    [el.installModal, el.themeModal, el.settingsModal, el.exitModal].forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop) backdrop.classList.add('hidden');
       });
