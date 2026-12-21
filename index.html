@@ -204,11 +204,11 @@
         <!-- Work Input Fields (Shown only when '업무' column is tapped) -->
         <div id="workInputArea" class="sub-input-area hidden">
           <div id="workFullLeaveNotice" class="info-banner hidden">
-            연차/공가(의무 -8시간)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 '없음' 또는 '반차'로 변경해 주세요.
+            연차/공가(의무 -8시간)가 적용된 날짜입니다.<br />실근무 입력 시 <strong>휴가</strong>를 '없음' 또는 '반차'로 변경하세요.
           </div>
 
           <div id="workHalfLeaveNotice" class="info-banner accent-amber hidden">
-            <span id="halfLeaveNoticeText">반차(의무 -4시간) 적용 중 — 출근 후 최소 4시간 근로가 필요하며, 입력한 휴식·기타만 차감됩니다.</span>
+            <span id="halfLeaveNoticeText">반차(의무 -4시간) 적용 중 · 최소 4시간 근로 필요<br />입력한 휴식·기타 시간만 차감됩니다.</span>
           </div>
 
           <div id="workFormFields" class="work-form-fields">
@@ -380,7 +380,7 @@
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
             </div>
-            <p id="leaveHelpText" class="leave-help-text">휴가를 선택하면 해당 날짜의 의무 근로 시간 및 연차 현황에 자동 반영됩니다.</p>
+            <p id="leaveHelpText" class="leave-help-text">휴가를 선택하면 의무 근로 시간과 연차 현황에 자동 반영됩니다.</p>
           </div>
         </div>
       </div>
@@ -584,7 +584,7 @@
         </div>
 
         <div id="tpEarlyClockInHint" class="tp-inline-notice hidden">
-          ※ 오전 8시 이전 출근은 저장 시 <strong>08:00</strong>으로 자동 세팅됩니다.
+          ※ 오전 8시 이전 출근은 <strong>08:00</strong>으로 자동 세팅됩니다.
         </div>
 
         <!-- AM / PM Segmented Buttons -->
@@ -674,7 +674,8 @@
       </div>
       <div class="modal-body work-alert-body">
         <p id="workAlertMain" class="work-alert-main">근로 시간이 4시간 미만입니다.</p>
-        <p id="workAlertSub" class="settings-desc">반차일은 출근 후 최소 4시간 근로가 필요합니다.</p>
+        <p id="workAlertSub" class="work-alert-sub">반차일은 출근 후 최소 4시간 근로가 필요합니다.</p>
+        <div id="workAlertDetail" class="work-alert-detail-pill">현재 근로 시간: 0시간 0분</div>
         <button type="button" id="btnConfirmWorkAlert" class="btn-primary-save full-width" data-close-modal="workAlertModal">확인</button>
       </div>
     </div>
@@ -723,7 +724,7 @@
         <button type="button" class="modal-close" data-close-modal="themeModal" aria-label="닫기">&times;</button>
       </div>
       <div class="modal-body theme-modal-body">
-        <p class="settings-desc">원하는 컬러 테마를 선택하면 즉시 적용되고 자동 저장됩니다.</p>
+        <p class="settings-desc single-line-desc">원하는 컬러 테마를 선택하면 즉시 적용·저장됩니다.</p>
 
         <div class="theme-group-label">☀️ 화이트 / 밝은 테마</div>
         <div class="theme-grid">
@@ -814,7 +815,7 @@
         <button type="button" class="modal-close" data-close-modal="exitModal" aria-label="닫기">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="settings-desc">현재까지 입력한 모든 근무 기록을 저장하고 <strong>Let's go Home</strong>을 종료할까요?</p>
+        <p class="settings-desc single-line-desc">모든 근무 기록을 저장하고 앱을 종료할까요?</p>
         <div class="form-actions">
           <button type="button" class="btn-modal-action" data-close-modal="exitModal">취소</button>
           <button type="button" id="btnConfirmExit" class="btn-modal-danger">종료하기</button>
@@ -855,7 +856,7 @@
             <strong id="lastBackupStatus">백업 이력 없음</strong>
           </div>
         </div>
-        <p class="settings-desc">모든 기록은 스마트폰 내부에 자동 저장됩니다. 기기 변경이나 브라우저 데이터 삭제에 대비해 정기적으로 백업해 두세요.</p>
+        <p class="settings-desc">모든 기록은 기기 내부에 자동 저장됩니다.<br />데이터 삭제에 대비해 정기적으로 백업해 두세요.</p>
         <button type="button" id="btnExportCsv" class="btn-modal-action">📊 현재 월 엑셀(CSV) 내보내기</button>
         <button type="button" id="btnExportJson" class="btn-modal-action">💾 전체 데이터 JSON 백업</button>
         <button type="button" id="btnOpenCloudFromSettings" class="btn-modal-action">☁️ Google 클라우드 자동 백업 관리</button>
@@ -957,7 +958,7 @@
         <button type="button" class="modal-close" data-close-modal="syncConflictModal" aria-label="닫기">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="settings-desc">현재 스마트폰과 클라우드에 서로 다른 기록이 있습니다. 어떤 방식으로 동기화할까요?</p>
+        <p class="settings-desc">현재 기기와 클라우드에 서로 다른 기록이 있습니다.<br />어떤 방식으로 동기화할까요?</p>
         <div class="storage-status-box">
           <div class="storage-status-row">
             <span>📱 현재 기기</span>
@@ -986,7 +987,7 @@
       </div>
       <div class="modal-body">
         <p id="resetConfirmDesc" class="settings-desc">
-          현재 월의 모든 근무·휴가 기록이 삭제됩니다. 삭제 전 JSON 백업 파일을 먼저 저장할까요?
+          현재 월의 모든 근무·휴가 기록이 삭제됩니다.<br />삭제 전 JSON 백업 파일을 먼저 저장할까요?
         </p>
         <div class="reset-modal-buttons">
           <button type="button" id="btnBackupAndReset" class="btn-primary-save full-width">💾 백업 저장 후 초기화 (추천)</button>

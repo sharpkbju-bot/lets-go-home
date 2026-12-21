@@ -1118,6 +1118,7 @@
     workAlertModal: document.getElementById('workAlertModal'),
     workAlertMain: document.getElementById('workAlertMain'),
     workAlertSub: document.getElementById('workAlertSub'),
+    workAlertDetail: document.getElementById('workAlertDetail'),
 
     btnInstallApp: document.getElementById('btnInstallApp'),
     installModal: document.getElementById('installModal'),
@@ -1319,8 +1320,10 @@
 
   function showHalfLeaveUnder4hAlert(actualMinutes) {
     el.workAlertMain.textContent = '근로 시간이 4시간 미만입니다.';
-    el.workAlertSub.textContent =
-      `반차일은 출근 후 최소 4시간 근로가 필요합니다. (현재 근로 시간: ${formatHoursMinutes(actualMinutes)})`;
+    el.workAlertSub.textContent = '반차일은 출근 후 최소 4시간 근로가 필요합니다.';
+    if (el.workAlertDetail) {
+      el.workAlertDetail.textContent = `현재 근로 시간: ${formatHoursMinutes(actualMinutes)}`;
+    }
     openModal('workAlertModal');
   }
 
@@ -2028,19 +2031,19 @@
     el.workFullLeaveNotice.classList.toggle('hidden', !fullLeave);
     if (isSpecialLeave(leave)) {
       el.workFullLeaveNotice.innerHTML =
-        '특별 휴가(연차·의무근로 미포함)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 \'없음\'으로 변경해 주세요.';
+        '특별 휴가(연차·의무근로 미포함)가 적용된 날짜입니다.<br />실근무 입력 시 <strong>휴가</strong>를 \'없음\'으로 변경하세요.';
     } else {
       el.workFullLeaveNotice.innerHTML =
-        '연차/공가(의무 -8시간)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 \'없음\' 또는 \'반차\'로 변경해 주세요.';
+        '연차/공가(의무 -8시간)가 적용된 날짜입니다.<br />실근무 입력 시 <strong>휴가</strong>를 \'없음\' 또는 \'반차\'로 변경하세요.';
     }
     el.workHalfLeaveNotice.classList.toggle('hidden', !halfLeave);
     if (halfLeave) {
-      el.halfLeaveNoticeText.textContent =
-        `${leave}(의무 -4시간) 적용 중 — 출근 후 최소 4시간 근로가 필요하며, 입력한 휴식·기타만 차감됩니다.`;
+      el.halfLeaveNoticeText.innerHTML =
+        `${leave}(의무 -4시간) 적용 중 · 최소 4시간 근로 필요<br />입력한 휴식·기타 시간만 차감됩니다.`;
     }
     if (el.breakRuleHint) {
       el.breakRuleHint.textContent = halfLeave
-        ? '반차일: 체류 시간 무관, 입력한 휴식·기타만 차감'
+        ? '반차일: 입력한 휴식·기타만 차감'
         : '9h 미만 최소 30분 · 9h 이상 최소 60분 (휴식+기타 합산)';
     }
     el.workFormFields.classList.toggle('disabled-fields', fullLeave);
@@ -2163,8 +2166,8 @@
     if (calc.invalidTimeOrder) {
       el.workPreviewBox.classList.remove('hidden');
       el.workPreviewBox.classList.add('is-warn');
-      el.workPreviewText.textContent =
-        '⚠ 퇴근 시간이 출근 시간보다 빠릅니다. 자정 이후 퇴근이면 "익일 퇴근"을 체크하세요.';
+      el.workPreviewText.innerHTML =
+        '<span class="preview-line-main">⚠ 퇴근 시간이 출근 시간보다 빠릅니다.</span><span class="preview-line-sub">자정 이후 퇴근 시 "익일 퇴근"을 체크하세요.</span>';
       return;
     }
 
@@ -2173,28 +2176,28 @@
       if (calc.isHalfLeave) {
         if (calc.isUnderHalfTarget) {
           el.workPreviewBox.classList.add('is-warn');
-          el.workPreviewText.textContent =
-            `⚠ 근로 시간이 4시간 미만입니다! (현재 실근무: ${formatHoursMinutes(calc.actualWorkMinutes)}, 휴식+기타 ${calc.rawDeduction}분 차감)`;
+          el.workPreviewText.innerHTML =
+            `<span class="preview-line-main">⚠ 근로 시간이 4시간 미만입니다.</span><span class="preview-line-sub">현재 실근무 ${formatHoursMinutes(calc.actualWorkMinutes)} · 휴식+기타 ${calc.rawDeduction}분 차감</span>`;
         } else {
-          el.workPreviewText.textContent =
-            `${calc.leave} 실근무 인정: ${formatHoursMinutes(calc.actualWorkMinutes)} (휴식+기타 ${calc.rawDeduction}분 차감 · 의무 -4시간 별도)`;
+          el.workPreviewText.innerHTML =
+            `<span class="preview-line-main">${calc.leave} 실근무 인정: ${formatHoursMinutes(calc.actualWorkMinutes)}</span><span class="preview-line-sub">휴식+기타 ${calc.rawDeduction}분 차감 · 의무 -4시간 별도</span>`;
         }
         return;
       }
 
-      const ruleNote = calc.deductionAutoAdjusted
-        ? ` (체류 ${calc.stayMinutes >= STAY_LONG_THRESHOLD_MINUTES ? '9h 이상' : '9h 미만'} → 공제 ${calc.minDeductionRule}분 일괄 적용)`
-        : ` (휴식+기타 ${calc.effectiveDeduction}분 차감)`;
-      el.workPreviewText.textContent =
-        `예상 실제 업무 시간: ${formatHoursMinutes(calc.totalMinutes)}${ruleNote}`;
+      const ruleSub = calc.deductionAutoAdjusted
+        ? `체류 ${calc.stayMinutes >= STAY_LONG_THRESHOLD_MINUTES ? '9h 이상' : '9h 미만'} · 공제 ${calc.minDeductionRule}분 일괄 적용`
+        : `휴식+기타 ${calc.effectiveDeduction}분 차감`;
+      el.workPreviewText.innerHTML =
+        `<span class="preview-line-main">예상 실제 업무 시간: ${formatHoursMinutes(calc.totalMinutes)}</span><span class="preview-line-sub">${ruleSub}</span>`;
       return;
     }
 
     if (calc.inProgress && calc.expectedClockOut) {
       el.workPreviewBox.classList.remove('hidden');
       const targetLabel = calc.isHalfLeave ? '4시간' : '8시간';
-      el.workPreviewText.textContent =
-        `🏠 ${targetLabel} 기준 예상 퇴근 시각: ${calc.expectedClockOut} (예상 공제 ${calc.expectedBreakNote}분 반영)`;
+      el.workPreviewText.innerHTML =
+        `<span class="preview-line-main">🏠 ${targetLabel} 기준 예상 퇴근: ${calc.expectedClockOut}</span><span class="preview-line-sub">예상 공제 ${calc.expectedBreakNote}분 반영</span>`;
       return;
     }
 
@@ -2210,18 +2213,18 @@
 
   function updateLeaveHelpText(leave) {
     if (leave === '특별 휴가') {
-      el.leaveHelpText.textContent =
-        '특별 휴가(근속·난임·가족돌봄 등) 선택됨 — 연차 사용과 월 의무·총 업무 시간에 포함되지 않습니다.';
+      el.leaveHelpText.innerHTML =
+        '특별 휴가(근속·난임·가족돌봄 등) 선택됨<br />연차 사용과 월 의무·업무 시간에 포함되지 않습니다.';
     } else if (leave === '연차' || leave === '공가') {
-      el.leaveHelpText.textContent =
+      el.leaveHelpText.innerHTML =
         leave === '공가'
-          ? '공가 선택됨 — 월 의무 근로 시간에서 8시간 차감되며 연차에서는 차감되지 않습니다.'
-          : '연차 선택됨 — 월 의무 근로 시간에서 8시간 차감되며 연차 1일이 차감됩니다.';
+          ? '공가 선택됨 · 월 의무 근로 시간 -8시간<br />연차에서는 차감되지 않습니다.'
+          : '연차 선택됨 · 월 의무 근로 시간 -8시간<br />연차 1일이 차감됩니다.';
     } else if (leave === '오전 반차' || leave === '오후 반차') {
-      el.leaveHelpText.textContent =
-        `${leave} 선택됨 — 월 의무 근로 시간에서 4시간 차감(연차 0.5일)되며, '업무' 탭에서 실제 근무 시간(최소 4시간)을 입력하면 실근무 시간이 그대로 잔여 근로 시간에서 차감됩니다.`;
+      el.leaveHelpText.innerHTML =
+        `${leave} 선택됨 · 월 의무 -4시간 · 연차 0.5일 차감<br />'업무' 탭 실근무(최소 4h)가 잔여 시간에서 차감됩니다.`;
     } else {
-      el.leaveHelpText.textContent = '휴가를 선택하면 해당 날짜의 의무 근로 시간 및 연차 현황에 자동 반영됩니다.';
+      el.leaveHelpText.textContent = '휴가를 선택하면 의무 근로 시간과 연차 현황에 자동 반영됩니다.';
     }
   }
 
@@ -2527,7 +2530,7 @@
     const inMin = parseTimeToMinutes(clockIn);
     const outMin = parseTimeToMinutes(clockOut);
     if (inMin !== null && outMin !== null && !nextDay && outMin < inMin) {
-      showToast('퇴근 시간이 출근 시간보다 빠릅니다. 익일 퇴근을 체크하거나 시간을 확인해 주세요.', 'warn', 2500);
+      showToast('퇴근 시간이 출근 시간보다 빠릅니다. 익일 퇴근을 확인해 주세요.', 'warn', 2500);
       return;
     }
 
@@ -2562,7 +2565,7 @@
     } else if (calc.negativeClamped) {
       showToast('휴식·기타 시간이 체류 시간을 초과하여 0분으로 저장되었습니다.', 'warn', 2500);
     } else if (calc.deductionExceeded) {
-      showToast(`휴식+기타 합계가 ${calc.minDeductionRule}분을 초과하여 ${calc.effectiveDeduction}분이 차감되었습니다.`, 'warn', 2400);
+      showToast(`휴식+기타 ${calc.minDeductionRule}분 초과로 ${calc.effectiveDeduction}분이 차감되었습니다.`, 'warn', 2400);
     } else {
       showToast('업무 시간이 저장되었습니다.');
     }
@@ -3404,8 +3407,8 @@
         showToast(`${label}에 삭제할 기록이 없습니다.`, 'warn');
         return;
       }
-      el.resetConfirmDesc.textContent =
-        `${label}의 기록 ${monthCount}건이 삭제됩니다. 삭제 전 안전하게 JSON 백업 파일을 먼저 저장할까요?`;
+      el.resetConfirmDesc.innerHTML =
+        `${label} 기록 ${monthCount}건이 삭제됩니다.<br />삭제 전 JSON 백업 파일을 먼저 저장할까요?`;
       openModal('resetConfirmModal');
     });
 
