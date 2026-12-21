@@ -322,9 +322,16 @@ html, body {
 
 .header-utility-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
+}
+
+.header-left-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
 }
 
 .header-left-group {
@@ -2746,17 +2753,33 @@ html, body {
    ========================================================================== */
 
 .version-pill {
-  display: inline-block;
-  vertical-align: middle;
-  margin-left: 4px;
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-size: 0.66rem;
+  font-size: 0.74rem;
   font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  background: linear-gradient(135deg, rgba(43, 198, 224, 0.28), rgba(18, 207, 124, 0.22));
+  border: 1px solid rgba(43, 198, 224, 0.58);
+  color: #aaf4ff;
+  box-shadow: 0 2px 10px rgba(43, 198, 224, 0.2);
+}
+
+.app-version-footer {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
   letter-spacing: 0.02em;
-  background: rgba(43, 198, 224, 0.22);
-  border: 1px solid rgba(43, 198, 224, 0.45);
-  color: #8eeeff;
+  color: var(--text-muted);
+}
+
+.app-version-footer strong {
+  color: var(--text-secondary);
+  font-weight: 800;
 }
 
 :root[data-color-mode="light"] .version-pill {

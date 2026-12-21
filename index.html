@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Let's go Home" />
   <meta name="description" content="매일 출·퇴근, 휴식, 기타 시간과 휴가를 기록해 월 업무 시간과 잔여 근로 시간을 계산하는 앱 (v2.50)" />
 
-  <title>Let's go Home</title>
+  <title>Let's go Home v2.50</title>
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
@@ -23,29 +23,32 @@
     <!-- Card 1: App Title, Worker & Mandatory Hours -->
     <header class="section-card app-header">
       <div class="header-utility-row">
-        <div class="header-left-group">
-          <button type="button" id="btnOpenSettings" class="icon-btn" aria-label="백업 및 설정" title="백업 및 설정">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="7 10 12 15 17 10"/>
-              <line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-          </button>
-          <button type="button" id="btnOpenTheme" class="icon-btn" aria-label="테마 모드 변경" title="테마 모드 변경">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/>
-              <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/>
-              <circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/>
-              <circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none"/>
-              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.75 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/>
-            </svg>
-          </button>
-          <button type="button" id="btnRefreshApp" class="icon-btn" aria-label="새로고침" title="새로고침">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="23 4 23 10 17 10"/>
-              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-            </svg>
-          </button>
+        <div class="header-left-stack">
+          <div class="header-left-group">
+            <button type="button" id="btnOpenSettings" class="icon-btn" aria-label="백업 및 설정" title="백업 및 설정">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+            </button>
+            <button type="button" id="btnOpenTheme" class="icon-btn" aria-label="테마 모드 변경" title="테마 모드 변경">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/>
+                <circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/>
+                <circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/>
+                <circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none"/>
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.75 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/>
+              </svg>
+            </button>
+            <button type="button" id="btnRefreshApp" class="icon-btn" aria-label="새로고침" title="새로고침">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"/>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+              </svg>
+            </button>
+          </div>
+          <span class="version-pill" aria-label="앱 버전 2.50">v2.50</span>
         </div>
 
         <button type="button" id="btnInstallApp" class="install-pill" aria-label="스마트폰 앱 설치" title="스마트폰 앱 설치">
@@ -57,7 +60,7 @@
         </button>
       </div>
 
-      <h1 class="app-title">Let's go Home <span class="version-pill">v2.50</span></h1>
+      <h1 class="app-title">Let's go Home</h1>
 
       <!-- Cloud Auto-Backup Status Pill -->
       <div class="cloud-pill-row">
@@ -553,6 +556,7 @@
           </svg>
           <span>종료</span>
         </button>
+        <div class="app-version-footer" aria-label="현재 앱 버전">Let's go Home · <strong>v2.50</strong></div>
       </footer>
     </section>
   </div>
@@ -838,6 +842,10 @@
       </div>
       <div class="modal-body settings-actions">
         <div class="storage-status-box">
+          <div class="storage-status-row">
+            <span>앱 버전</span>
+            <strong id="appVersionStatus">v2.50</strong>
+          </div>
           <div class="storage-status-row">
             <span>저장소 보호</span>
             <strong id="storagePersistStatus">확인 중...</strong>
