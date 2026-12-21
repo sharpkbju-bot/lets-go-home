@@ -757,6 +757,7 @@
   let selectedDateKey = null;
   let activeColumn = null; // null | 'work' | 'leave'
 
+  let draftDateKey = null;
   let draftBreaks = []; // numbers (v2.00 legacy) or { start, end, minutes }
   let draftOthers = [];
   let lastBreakFocusToastAt = 0;
@@ -1982,12 +1983,14 @@
       el.selectedDateBadge.textContent = '미입력';
     }
 
-    if (record && (record.clockIn || record.clockOut)) {
+    if (!calc.isFullLeave && record && (record.clockIn || record.clockOut)) {
       const inDisp = normalizeClockIn(record.clockIn) || '--:--';
       const outLabel = record.clockOut
         ? (record.nextDay ? `익일 ${record.clockOut}` : record.clockOut)
         : '근무 중';
       el.workColSub.textContent = `${inDisp} ~ ${outLabel}`;
+    } else if (calc.isFullLeave) {
+      el.workColSub.textContent = `${calc.leave} 적용 중`;
     } else {
       el.workColSub.textContent = '출근·휴식·퇴근·기타 입력';
     }
@@ -2010,6 +2013,7 @@
   }
 
   function loadDraftFromRecord(dateKey) {
+    draftDateKey = dateKey;
     const rec = state.records[dateKey] || {};
     setTimeFieldValue(el.inputClockIn, normalizeClockIn(rec.clockIn || ''));
     setTimeFieldValue(el.inputClockOut, rec.clockOut || '');
@@ -2339,7 +2343,7 @@
       el.statTodayWork.textContent = formatHoursMinutes(calc.totalMinutes);
       if (calc.isHalfLeave) {
         const warnPrefix = calc.isUnderHalfTarget ? '⚠️ 4시간 미만 · ' : '';
-        el.statExpectedOut.textContent = `${warnPrefix}${calc.leave} (의무 -4시간) · 실근무 인정`;
+        el.statExpectedOut.textContent = `${warnPrefix}${calc.leave}(의무 -4h) · 실근무 인정`;
         el.statExpectedOut.classList.remove('hidden');
       } else {
         el.statExpectedOut.classList.add('hidden');
@@ -2363,10 +2367,11 @@
     }
 
     // 4 Daily Fields: 출근, 휴식, 퇴근, 기타
-    const displayClockIn = record && record.clockIn ? normalizeClockIn(record.clockIn) : '';
+    const showWorkFields = !calc.isFullLeave && Boolean(record);
+    const displayClockIn = showWorkFields && record.clockIn ? normalizeClockIn(record.clockIn) : '';
     el.infoClockIn.textContent = displayClockIn || '--:--';
     el.infoClockOut.textContent =
-      record && record.clockOut
+      showWorkFields && record.clockOut
         ? (record.nextDay ? `익일 ${record.clockOut}` : record.clockOut)
         : '--:--';
 
@@ -2576,7 +2581,7 @@
     const leave = el.selectLeaveType.value;
     updateLeaveHelpText(leave);
 
-    const existing = state.records[selectedDateKey] || {
+    const saved = state.records[selectedDateKey] || {
       clockIn: '',
       clockOut: '',
       nextDay: false,
@@ -2586,24 +2591,52 @@
       leave: ''
     };
 
-    if (isFullDayLeave(leave)) {
-      state.records[selectedDateKey] = {
-        clockIn: '',
-        clockOut: '',
-        nextDay: false,
-        breaks: [],
-        others: [],
-        pendingBreakStart: '',
-        leave
-      };
-      loadDraftFromRecord(selectedDateKey);
-    } else if (leave === '') {
+    // 현재 날짜의 업무 폼에 아직 '저장하기'를 누르지 않은 입력값도 손실 없이 함께 보존
+    const existing = {
+      clockIn: saved.clockIn || '',
+      clockOut: saved.clockOut || '',
+      nextDay: Boolean(saved.nextDay),
+      breaks: Array.isArray(saved.breaks) ? JSON.parse(JSON.stringify(saved.breaks)) : [],
+      others: Array.isArray(saved.others) ? [...saved.others] : [],
+      pendingBreakStart: saved.pendingBreakStart || '',
+      leave: saved.leave || ''
+    };
+
+    if (draftDateKey === selectedDateKey) {
+      const draftIn = normalizeClockIn(getTimeFieldValue(el.inputClockIn));
+      const draftOut = getTimeFieldValue(el.inputClockOut);
+      const draftNext = el.inputNextDay.checked;
+      const pendingBreak = getPendingBreakEntry();
+      const pendingOther = getPendingMinutes(el.inputOtherMinutes);
+      const mergedBreaks = JSON.parse(JSON.stringify(draftBreaks));
+      if (pendingBreak && !pendingBreak.invalid) {
+        mergedBreaks.push(pendingBreak.entry);
+      }
+      const mergedOthers = pendingOther !== null ? [...draftOthers, pendingOther] : [...draftOthers];
+      const draftPendingStart =
+        getTimeFieldValue(el.inputBreakStart) && !getTimeFieldValue(el.inputBreakEnd)
+          ? getTimeFieldValue(el.inputBreakStart)
+          : '';
+
+      if (draftIn || draftOut || mergedBreaks.length > 0 || mergedOthers.length > 0 || draftPendingStart) {
+        existing.clockIn = draftIn;
+        existing.clockOut = draftOut;
+        existing.nextDay = draftNext;
+        existing.breaks = mergedBreaks;
+        existing.others = mergedOthers;
+        existing.pendingBreakStart = draftPendingStart;
+      }
+    }
+
+    // 종일 휴가(연차·공가·특별 휴가) 선택 시에도 기존 출·퇴근 기록을 삭제하지 않고 보존
+    // (드롭다운 이동 중 연차를 거쳐 반차로 선택하거나 실수로 연차를 눌렀을 때 기록 소실 방지)
+    if (leave === '') {
       existing.leave = '';
       if (
         !existing.clockIn &&
         !existing.clockOut &&
-        (!existing.breaks || existing.breaks.length === 0) &&
-        (!existing.others || existing.others.length === 0) &&
+        existing.breaks.length === 0 &&
+        existing.others.length === 0 &&
         !existing.pendingBreakStart
       ) {
         delete state.records[selectedDateKey];
@@ -2615,10 +2648,17 @@
       state.records[selectedDateKey] = existing;
     }
 
+    loadDraftFromRecord(selectedDateKey);
     state.dirtySinceBackup = (state.dirtySinceBackup || 0) + 1;
     saveState();
     renderAll();
-    showToast(leave ? `'${leave}'가 적용되었습니다.` : '휴가가 해제되었습니다.');
+
+    const updatedCalc = computeDayWork(state.records[selectedDateKey]);
+    if (updatedCalc.isHalfLeave && updatedCalc.hasCompletedWork && updatedCalc.isUnderHalfTarget) {
+      showHalfLeaveUnder4hAlert(updatedCalc.actualWorkMinutes);
+    } else {
+      showToast(leave ? `'${leave}'가 적용되었습니다.` : '휴가가 해제되었습니다.');
+    }
   }
 
   function handleClearDay() {
@@ -2678,15 +2718,15 @@
       if (!rec) continue;
       const calc = computeDayWork(rec);
       const dow = WEEKDAYS_KO[new Date(viewYear, viewMonthIndex, d).getDay()];
-      const breakDetails = Array.isArray(rec.breaks)
+      const breakDetails = !calc.isFullLeave && Array.isArray(rec.breaks)
         ? rec.breaks.map(formatBreakEntryLabel).join(' / ')
         : '';
       rows.push([
         key,
         dow,
         rec.leave || '',
-        rec.clockIn ? normalizeClockIn(rec.clockIn) : '',
-        rec.clockOut ? (rec.nextDay ? `익일 ${rec.clockOut}` : rec.clockOut) : '',
+        !calc.isFullLeave && rec.clockIn ? normalizeClockIn(rec.clockIn) : '',
+        !calc.isFullLeave && rec.clockOut ? (rec.nextDay ? `익일 ${rec.clockOut}` : rec.clockOut) : '',
         breakDetails,
         calc.effectiveDeduction,
         calc.otherSum,
@@ -2968,7 +3008,7 @@
 
     el.btnColWork.addEventListener('click', () => {
       activeColumn = activeColumn === 'work' ? null : 'work';
-      if (activeColumn === 'work' && selectedDateKey) {
+      if (activeColumn === 'work' && selectedDateKey && draftDateKey !== selectedDateKey) {
         loadDraftFromRecord(selectedDateKey);
       }
       renderDateActionPanel();

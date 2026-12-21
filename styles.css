@@ -1694,13 +1694,18 @@ html, body {
 }
 
 .expected-out-text {
-  font-size: 0.76rem;
+  font-size: clamp(0.67rem, 2.85vw, 0.73rem);
   font-weight: 600;
   background: rgba(11, 22, 54, 0.25);
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: 6px;
   margin-top: 3px;
+  max-width: 100%;
   width: fit-content;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.02em;
 }
 
 /* Daily 4 Fields Grid */
@@ -2690,6 +2695,11 @@ html, body {
 :root[data-color-mode="light"] .today-highlight-card.is-under-8h .today-big-value {
   color: #e11d48;
   text-shadow: none;
+}
+
+:root[data-color-mode="light"] .today-highlight-card.is-under-8h .expected-out-text {
+  background: rgba(225, 29, 72, 0.11);
+  color: #9f1239;
 }
 
 :root[data-color-mode="light"] .daily-field-card {
