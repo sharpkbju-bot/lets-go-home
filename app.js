@@ -1,13 +1,19 @@
 (() => {
   'use strict';
 
+  const APP_VERSION = '2.50';
   const STORAGE_KEY = 'letsGoHome_v1_data';
   const STANDARD_DAY_MINUTES = 480; // 8시간
-  const MIN_BREAK_MINUTES = 30;
+  const HALF_DAY_MINUTES = 240;     // 4시간
+  const MIN_CLOCK_IN_MINUTES = 480; // 오전 08:00
+  const STAY_LONG_THRESHOLD_MINUTES = 540; // 체류 9시간
+  const MIN_BREAK_SHORT_MINUTES = 30;      // 체류 9시간 미만 최소 휴식 30분
+  const MIN_BREAK_LONG_MINUTES = 60;       // 체류 9시간 이상 최소 휴식 60분
   const DEFAULT_MANDATORY_HOURS = 160;
   const DEFAULT_ANNUAL_LEAVE = 15;
 
-  const LEAVE_CREDIT_MINUTES = {
+  // 의무 근로 시간에서 차감되는 휴가 시간 (분)
+  const LEAVE_MANDATORY_DEDUCTION_MINUTES = {
     '': 0,
     '연차': 480,
     '휴가': 480,
@@ -44,7 +50,23 @@
     charcoal: { label: '차콜 다크', mode: 'dark', themeColor: '#0B0D12' }
   };
 
-  // ---------- Pure Utility & Calculation Functions ----------
+  // ---------- 2025 ~ 2035 대한민국 법정공휴일 + 대체공휴일 + 근로자의 날(5/1) ----------
+
+  const KOREAN_LUNAR_HOLIDAYS = {
+    2025: { seollal: '2025-01-29', buddha: '2025-05-05', chuseok: '2025-10-06', extra: ['2025-01-27', '2025-06-03'] },
+    2026: { seollal: '2026-02-17', buddha: '2026-05-24', chuseok: '2026-09-25', extra: ['2026-06-03'] },
+    2027: { seollal: '2027-02-07', buddha: '2027-05-13', chuseok: '2027-09-15', extra: [] },
+    2028: { seollal: '2028-01-27', buddha: '2028-05-02', chuseok: '2028-10-03', extra: ['2028-04-12'] },
+    2029: { seollal: '2029-02-13', buddha: '2029-05-20', chuseok: '2029-09-22', extra: [] },
+    2030: { seollal: '2030-02-03', buddha: '2030-05-09', chuseok: '2030-09-12', extra: ['2030-06-05'] },
+    2031: { seollal: '2031-01-23', buddha: '2031-05-28', chuseok: '2031-10-01', extra: [] },
+    2032: { seollal: '2032-02-11', buddha: '2032-05-16', chuseok: '2032-09-19', extra: ['2032-04-14'] },
+    2033: { seollal: '2033-01-31', buddha: '2033-05-06', chuseok: '2033-09-08', extra: [] },
+    2034: { seollal: '2034-02-19', buddha: '2034-05-25', chuseok: '2034-09-27', extra: ['2034-06-07'] },
+    2035: { seollal: '2035-02-08', buddha: '2035-05-15', chuseok: '2035-09-16', extra: [] }
+  };
+
+  const holidayCacheByYear = new Map();
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -57,6 +79,164 @@
   function toMonthKey(year, monthIndex) {
     return `${year}-${pad2(monthIndex + 1)}`;
   }
+
+  function shiftDateKey(dateKey, deltaDays) {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const dt = new Date(y, m - 1, d + deltaDays);
+    return toDateKey(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  }
+
+  function getDayOfWeekFromKey(dateKey) {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    return new Date(y, m - 1, d).getDay();
+  }
+
+  function getKoreanHolidaysForYear(year) {
+    if (holidayCacheByYear.has(year)) {
+      return holidayCacheByYear.get(year);
+    }
+
+    const statutorySet = new Set();
+    const statutoryCounts = new Map();
+
+    const addStatutory = (key) => {
+      statutorySet.add(key);
+      statutoryCounts.set(key, (statutoryCounts.get(key) || 0) + 1);
+    };
+
+    // 1. 고정 양력 법정공휴일
+    const fixedSubTargets = [
+      `${year}-03-01`, // 삼일절
+      `${year}-05-05`, // 어린이날
+      `${year}-08-15`, // 광복절
+      `${year}-10-03`, // 개천절
+      `${year}-10-09`, // 한글날
+      `${year}-12-25`  // 기독탄신일
+    ];
+    addStatutory(`${year}-01-01`); // 신정 (대체공휴일 미적용)
+    addStatutory(`${year}-06-06`); // 현충일 (대체공휴일 미적용)
+    fixedSubTargets.forEach(addStatutory);
+
+    // 2. 음력 법정공휴일 (2025~2035) 및 선거일/임시공휴일
+    const lunarInfo = KOREAN_LUNAR_HOLIDAYS[year];
+    let seollalSpan = [];
+    let chuseokSpan = [];
+    if (lunarInfo) {
+      seollalSpan = [
+        shiftDateKey(lunarInfo.seollal, -1),
+        lunarInfo.seollal,
+        shiftDateKey(lunarInfo.seollal, 1)
+      ];
+      seollalSpan.forEach(addStatutory);
+
+      addStatutory(lunarInfo.buddha);
+
+      chuseokSpan = [
+        shiftDateKey(lunarInfo.chuseok, -1),
+        lunarInfo.chuseok,
+        shiftDateKey(lunarInfo.chuseok, 1)
+      ];
+      chuseokSpan.forEach(addStatutory);
+
+      (lunarInfo.extra || []).forEach(addStatutory);
+    }
+
+    // 3. 법정 대체공휴일 계산 (공휴일에 관한 법률 기준)
+    const processedOverlapKeys = new Set();
+
+    const addNextSubstitute = (fromKey) => {
+      let cursor = shiftDateKey(fromKey, 1);
+      for (let i = 0; i < 14; i++) {
+        const dow = getDayOfWeekFromKey(cursor);
+        if (dow !== 0 && dow !== 6 && !statutorySet.has(cursor)) {
+          statutorySet.add(cursor);
+          return cursor;
+        }
+        cursor = shiftDateKey(cursor, 1);
+      }
+      return null;
+    };
+
+    const singleSubCandidates = [...fixedSubTargets];
+    if (lunarInfo && lunarInfo.buddha) {
+      singleSubCandidates.push(lunarInfo.buddha);
+    }
+
+    singleSubCandidates.forEach((key) => {
+      const dow = getDayOfWeekFromKey(key);
+      const isOverlap = (statutoryCounts.get(key) || 0) > 1;
+      if (isOverlap) {
+        if (!processedOverlapKeys.has(key)) {
+          processedOverlapKeys.add(key);
+          addNextSubstitute(key);
+        }
+      } else if (dow === 0 || dow === 6) {
+        addNextSubstitute(key);
+      }
+    });
+
+    // 설날·추석 3일 연휴: 일요일 또는 다른 공휴일과 겹치면 대체공휴일
+    [seollalSpan, chuseokSpan].forEach((span) => {
+      if (span.length === 0) return;
+      let needsSub = false;
+      for (const key of span) {
+        const dow = getDayOfWeekFromKey(key);
+        const isOverlap = (statutoryCounts.get(key) || 0) > 1;
+        if (isOverlap) {
+          if (!processedOverlapKeys.has(key)) {
+            processedOverlapKeys.add(key);
+            needsSub = true;
+          }
+        } else if (dow === 0) {
+          needsSub = true;
+        }
+      }
+      if (needsSub) {
+        addNextSubstitute(span[span.length - 1]);
+      }
+    });
+
+    // 4. 근로자의 날 (5월 1일) 공휴일 포함
+    const finalSet = new Set(statutorySet);
+    finalSet.add(`${year}-05-01`);
+
+    holidayCacheByYear.set(year, finalSet);
+    return finalSet;
+  }
+
+  /**
+   * 의무 근로 시간 자동 계산:
+   * A = 공휴일(토/일 + 법정·대체공휴일 + 근로자의 날) 제외 월 평일 근무일수 × 8시간
+   * B = Math.floor((월 총 일수 ÷ 7) × 40)
+   * 결과 = Math.min(A, B)
+   */
+  function computeAutoMandatoryHours(year, monthIndex) {
+    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+    const holidays = getKoreanHolidaysForYear(year);
+    let weekdayWorkDays = 0;
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dow = new Date(year, monthIndex, d).getDay();
+      const key = toDateKey(year, monthIndex, d);
+      if (dow !== 0 && dow !== 6 && !holidays.has(key)) {
+        weekdayWorkDays += 1;
+      }
+    }
+
+    const hoursA = weekdayWorkDays * 8;
+    const hoursB = Math.floor((daysInMonth / 7) * 40);
+    const recommendedHours = Math.min(hoursA, hoursB);
+
+    return {
+      weekdayWorkDays,
+      daysInMonth,
+      hoursA,
+      hoursB,
+      recommendedHours
+    };
+  }
+
+  // ---------- Pure Utility & Calculation Functions ----------
 
   function getTodayDate() {
     const now = new Date();
@@ -77,6 +257,7 @@
   function parseTimeToMinutes(hhmm) {
     if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
     const [h, m] = hhmm.split(':').map(Number);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
     return h * 60 + m;
   }
 
@@ -85,6 +266,31 @@
     const h = Math.floor(normalized / 60);
     const m = normalized % 60;
     return `${pad2(h)}:${pad2(m)}`;
+  }
+
+  /**
+   * 출근 시간 보정: 오전 8시(08:00) 이전 입력은 무조건 08:00으로 세팅
+   */
+  function normalizeClockIn(hhmm) {
+    const min = parseTimeToMinutes(hhmm);
+    if (min === null) return '';
+    if (min < MIN_CLOCK_IN_MINUTES) return '08:00';
+    return hhmm;
+  }
+
+  function isBeforeEightAM(hhmm) {
+    const min = parseTimeToMinutes(hhmm);
+    return min !== null && min < MIN_CLOCK_IN_MINUTES;
+  }
+
+  function formatTimeWithAmPm(hhmm) {
+    const min = parseTimeToMinutes(hhmm);
+    if (min === null) return '--:--';
+    const h24 = Math.floor(min / 60);
+    const m = min % 60;
+    const period = h24 < 12 ? '오전' : '오후';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${period} ${pad2(h12)}:${pad2(m)}`;
   }
 
   function formatHoursMinutes(totalMinutes) {
@@ -120,8 +326,49 @@
     return arr.reduce((acc, v) => acc + (Number(v) || 0), 0);
   }
 
+  function getBreakEntryMinutes(entry) {
+    if (typeof entry === 'number') return Number.isFinite(entry) && entry > 0 ? entry : 0;
+    if (entry && typeof entry === 'object') {
+      const m = Number(entry.minutes);
+      return Number.isFinite(m) && m > 0 ? m : 0;
+    }
+    return 0;
+  }
+
+  function sumBreaks(breaksArr) {
+    if (!Array.isArray(breaksArr)) return 0;
+    return breaksArr.reduce((acc, item) => acc + getBreakEntryMinutes(item), 0);
+  }
+
+  function formatBreakEntryLabel(entry) {
+    if (entry && typeof entry === 'object' && entry.start && entry.end) {
+      return `${entry.start}~${entry.end} (${entry.minutes}분)`;
+    }
+    return `${getBreakEntryMinutes(entry)}분`;
+  }
+
+  function computeBreakInterval(startHHMM, endHHMM, allowNextDay = false) {
+    const sMin = parseTimeToMinutes(startHHMM);
+    const eMin = parseTimeToMinutes(endHHMM);
+    if (sMin === null || eMin === null) {
+      return { valid: false, reason: 'incomplete', minutes: 0 };
+    }
+    let diff = eMin - sMin;
+    if (diff < 0) {
+      if (allowNextDay) {
+        diff += 1440;
+      } else {
+        return { valid: false, reason: 'order', minutes: 0 };
+      }
+    }
+    if (diff === 0) {
+      return { valid: false, reason: 'zero', minutes: 0 };
+    }
+    return { valid: true, reason: null, minutes: diff };
+  }
+
   function isFullDayLeave(leave) {
-    return leave === '연차' || leave === '공가' || leave === '특별 휴가';
+    return leave === '연차' || leave === '휴가' || leave === '공가' || leave === '특별 휴가';
   }
 
   function isSpecialLeave(leave) {
@@ -129,12 +376,25 @@
   }
 
   function isHalfDayLeave(leave) {
-    return leave === '오전 반차' || leave === '오후 반차';
+    return leave === '오전 반차' || leave === '오후 반차' || leave === '반차';
   }
 
   /**
-   * Computes a single day's work statistics from a record object.
-   * Formula: (clockOut - clockIn) - (effectiveBreak + otherSum)
+   * 일일 업무 시간 계산 엔진 (v2.50):
+   * - 출근 08:00 이전 -> 무조건 08:00 적용
+   * - 일반 근무일:
+   *   * 체류 9시간(540분) 미만: 적용 공제 = Math.max(30분, 휴식 + 기타)
+   *   * 체류 9시간(540분) 이상: 적용 공제 = Math.max(60분, 휴식 + 기타)
+   *   * 실근무 = Math.max(0, 체류 - 적용 공제)
+   * - 반차일(오전/오후 반차):
+   *   * 의무 근로 시간에서 4시간 차감 (leaveDeductionMinutes = 240)
+   *   * 체류 시간 무관하게 강제 30/60분 공제 없음 -> 입력한 (휴식 + 기타)만 차감
+   *   * 실근무 = Math.max(0, 체류 - (휴식 + 기타)) (4시간 10분 등 초과 시 그대로 인정!)
+   *   * 4시간(240분) 미만 시 isUnderHalfTarget = true
+   * - 종일 휴가(연차/공가):
+   *   * 의무 근로 시간에서 8시간 차감 (leaveDeductionMinutes = 480), 실근무 0분
+   * - 특별 휴가:
+   *   * 의무 근로 시간 차감 0분, 연차 차감 0일, 실근무 0분
    */
   function computeDayWork(record) {
     if (!record) {
@@ -146,43 +406,61 @@
         isSpecialLeave: false,
         isHalfLeave: false,
         leave: '',
-        leaveMinutes: 0,
+        leaveDeductionMinutes: 0,
+        targetMinutes: STANDARD_DAY_MINUTES,
         actualWorkMinutes: 0,
         totalMinutes: 0,
+        stayMinutes: 0,
         rawBreakSum: 0,
-        effectiveBreak: 0,
-        breakAutoAdjusted: false,
         otherSum: 0,
+        rawDeduction: 0,
+        minDeductionRule: 0,
+        effectiveDeduction: 0,
+        deductionAutoAdjusted: false,
+        deductionExceeded: false,
+        effectiveBreak: 0,
+        isUnderHalfTarget: false,
         expectedClockOut: null,
+        expectedBreakNote: 0,
         invalidTimeOrder: false,
         negativeClamped: false
       };
     }
 
     const leave = record.leave || '';
-    const leaveMinutes = LEAVE_CREDIT_MINUTES[leave] || 0;
-    const rawBreakSum = sumNumbers(record.breaks);
+    const leaveDeductionMinutes = LEAVE_MANDATORY_DEDUCTION_MINUTES[leave] || 0;
+    const rawBreakSum = sumBreaks(record.breaks);
     const otherSum = sumNumbers(record.others);
-    const clockInMin = parseTimeToMinutes(record.clockIn);
+    const rawDeduction = rawBreakSum + otherSum;
+    const normalizedIn = normalizeClockIn(record.clockIn);
+    const clockInMin = parseTimeToMinutes(normalizedIn);
     const clockOutMin = parseTimeToMinutes(record.clockOut);
 
     if (isSpecialLeave(leave)) {
       return {
         hasRecord: true,
-        hasCompletedWork: false, // 의무 근로 시간 / 총 업무 수행 시간 / 일 평균 / 8h 누적에서 제외
+        hasCompletedWork: false,
         inProgress: false,
         isFullLeave: true,
         isSpecialLeave: true,
         isHalfLeave: false,
         leave,
-        leaveMinutes: 0,
+        leaveDeductionMinutes: 0,
+        targetMinutes: 0,
         actualWorkMinutes: 0,
         totalMinutes: 0,
+        stayMinutes: 0,
         rawBreakSum: 0,
-        effectiveBreak: 0,
-        breakAutoAdjusted: false,
         otherSum: 0,
+        rawDeduction: 0,
+        minDeductionRule: 0,
+        effectiveDeduction: 0,
+        deductionAutoAdjusted: false,
+        deductionExceeded: false,
+        effectiveBreak: 0,
+        isUnderHalfTarget: false,
         expectedClockOut: null,
+        expectedBreakNote: 0,
         invalidTimeOrder: false,
         negativeClamped: false
       };
@@ -191,28 +469,37 @@
     if (isFullDayLeave(leave)) {
       return {
         hasRecord: true,
-        hasCompletedWork: true,
+        hasCompletedWork: false, // 의무 근로 시간에서 8시간 직접 차감 (총 업무 수행 시간에 중복 가산 안 함)
         inProgress: false,
         isFullLeave: true,
         isSpecialLeave: false,
         isHalfLeave: false,
         leave,
-        leaveMinutes: 480,
+        leaveDeductionMinutes: STANDARD_DAY_MINUTES,
+        targetMinutes: 0,
         actualWorkMinutes: 0,
-        totalMinutes: 480,
+        totalMinutes: 0,
+        stayMinutes: 0,
         rawBreakSum: 0,
-        effectiveBreak: 0,
-        breakAutoAdjusted: false,
         otherSum: 0,
+        rawDeduction: 0,
+        minDeductionRule: 0,
+        effectiveDeduction: 0,
+        deductionAutoAdjusted: false,
+        deductionExceeded: false,
+        effectiveBreak: 0,
+        isUnderHalfTarget: false,
         expectedClockOut: null,
+        expectedBreakNote: 0,
         invalidTimeOrder: false,
         negativeClamped: false
       };
     }
 
     const halfLeave = isHalfDayLeave(leave);
+    const targetMinutes = halfLeave ? HALF_DAY_MINUTES : STANDARD_DAY_MINUTES;
 
-    // Both clockIn and clockOut provided
+    // 출근 & 퇴근 모두 입력됨
     if (clockInMin !== null && clockOutMin !== null) {
       let adjustedOut = clockOutMin;
       let invalidTimeOrder = false;
@@ -223,125 +510,195 @@
         invalidTimeOrder = true;
       }
 
-      const effectiveBreak = Math.max(MIN_BREAK_MINUTES, rawBreakSum);
-      const breakAutoAdjusted = rawBreakSum < MIN_BREAK_MINUTES;
-
       if (invalidTimeOrder) {
         return {
           hasRecord: true,
-          hasCompletedWork: halfLeave,
+          hasCompletedWork: false,
           inProgress: false,
           isFullLeave: false,
+          isSpecialLeave: false,
           isHalfLeave: halfLeave,
           leave,
-          leaveMinutes,
+          leaveDeductionMinutes,
+          targetMinutes,
           actualWorkMinutes: 0,
-          totalMinutes: leaveMinutes,
+          totalMinutes: 0,
+          stayMinutes: 0,
           rawBreakSum,
-          effectiveBreak,
-          breakAutoAdjusted,
           otherSum,
+          rawDeduction,
+          minDeductionRule: 0,
+          effectiveDeduction: rawDeduction,
+          deductionAutoAdjusted: false,
+          deductionExceeded: false,
+          effectiveBreak: rawBreakSum,
+          isUnderHalfTarget: false,
           expectedClockOut: null,
+          expectedBreakNote: 0,
           invalidTimeOrder: true,
           negativeClamped: false
         };
       }
 
-      const span = adjustedOut - clockInMin;
-      const rawActual = span - (effectiveBreak + otherSum);
+      const stayMinutes = adjustedOut - clockInMin;
+
+      // 반차일은 체류 시간 무관하게 입력한 휴식·기타만 차감
+      // 일반 근무일은 체류 9시간 이상 최소 60분, 9시간 미만 최소 30분 (휴식+기타 합산 기준)
+      const minDeductionRule = halfLeave
+        ? 0
+        : (stayMinutes >= STAY_LONG_THRESHOLD_MINUTES ? MIN_BREAK_LONG_MINUTES : MIN_BREAK_SHORT_MINUTES);
+      const effectiveDeduction = halfLeave
+        ? rawDeduction
+        : Math.max(minDeductionRule, rawDeduction);
+      const deductionAutoAdjusted = !halfLeave && rawDeduction < minDeductionRule;
+      const deductionExceeded = !halfLeave && rawDeduction > minDeductionRule;
+      const effectiveBreak = halfLeave
+        ? rawBreakSum
+        : Math.max(0, effectiveDeduction - otherSum);
+
+      const rawActual = stayMinutes - effectiveDeduction;
       const negativeClamped = rawActual < 0;
       const actualWorkMinutes = Math.max(0, rawActual);
-      const totalMinutes = leaveMinutes + actualWorkMinutes;
+      const isUnderHalfTarget = halfLeave && actualWorkMinutes < HALF_DAY_MINUTES;
 
       return {
         hasRecord: true,
         hasCompletedWork: true,
         inProgress: false,
         isFullLeave: false,
+        isSpecialLeave: false,
         isHalfLeave: halfLeave,
         leave,
-        leaveMinutes,
+        leaveDeductionMinutes,
+        targetMinutes,
         actualWorkMinutes,
-        totalMinutes,
+        totalMinutes: actualWorkMinutes,
+        stayMinutes,
         rawBreakSum,
-        effectiveBreak,
-        breakAutoAdjusted,
         otherSum,
+        rawDeduction,
+        minDeductionRule,
+        effectiveDeduction,
+        deductionAutoAdjusted,
+        deductionExceeded,
+        effectiveBreak,
+        isUnderHalfTarget,
         expectedClockOut: null,
+        expectedBreakNote: 0,
         invalidTimeOrder: false,
         negativeClamped
       };
     }
 
-    // Only clockIn entered -> in progress, calculate expected clock-out for 8h target
+    // 출근만 입력됨 -> 근무 중 & 예상 퇴근 시각 계산
     if (clockInMin !== null) {
-      const effectiveBreak = Math.max(MIN_BREAK_MINUTES, rawBreakSum);
-      const breakAutoAdjusted = rawBreakSum > 0 && rawBreakSum < MIN_BREAK_MINUTES;
-      const neededWork = Math.max(0, STANDARD_DAY_MINUTES - leaveMinutes);
-      const expectedTotal = clockInMin + neededWork + effectiveBreak + otherSum;
+      let expectedSpan = 0;
+      let expectedBreakNote = 0;
+
+      if (halfLeave) {
+        expectedBreakNote = rawDeduction;
+        expectedSpan = HALF_DAY_MINUTES + rawDeduction;
+      } else {
+        const candidate30 = STANDARD_DAY_MINUTES + Math.max(MIN_BREAK_SHORT_MINUTES, rawDeduction);
+        if (candidate30 < STAY_LONG_THRESHOLD_MINUTES) {
+          expectedSpan = candidate30;
+          expectedBreakNote = Math.max(MIN_BREAK_SHORT_MINUTES, rawDeduction);
+        } else {
+          expectedBreakNote = Math.max(MIN_BREAK_LONG_MINUTES, rawDeduction);
+          expectedSpan = STANDARD_DAY_MINUTES + expectedBreakNote;
+        }
+      }
+
+      const expectedTotal = clockInMin + expectedSpan;
       const isNextDayExpected = expectedTotal >= 1440;
       const expectedClockOut = (isNextDayExpected ? '익일 ' : '') + minutesToHHMM(expectedTotal);
 
       return {
         hasRecord: true,
-        hasCompletedWork: halfLeave,
+        hasCompletedWork: false,
         inProgress: true,
         isFullLeave: false,
+        isSpecialLeave: false,
         isHalfLeave: halfLeave,
         leave,
-        leaveMinutes,
+        leaveDeductionMinutes,
+        targetMinutes,
         actualWorkMinutes: 0,
-        totalMinutes: leaveMinutes,
+        totalMinutes: 0,
+        stayMinutes: 0,
         rawBreakSum,
-        effectiveBreak: rawBreakSum === 0 ? MIN_BREAK_MINUTES : effectiveBreak,
-        breakAutoAdjusted,
         otherSum,
+        rawDeduction,
+        minDeductionRule: halfLeave ? 0 : MIN_BREAK_SHORT_MINUTES,
+        effectiveDeduction: expectedBreakNote,
+        deductionAutoAdjusted: !halfLeave && rawDeduction < MIN_BREAK_SHORT_MINUTES,
+        deductionExceeded: false,
+        effectiveBreak: rawBreakSum,
+        isUnderHalfTarget: false,
         expectedClockOut,
+        expectedBreakNote,
         invalidTimeOrder: false,
         negativeClamped: false
       };
     }
 
-    // Only half-leave (no clockIn/Out yet)
+    // 반차만 선택됨 (출·퇴근 미입력)
     if (halfLeave) {
-      return {
-        hasRecord: true,
-        hasCompletedWork: true,
-        inProgress: false,
-        isFullLeave: false,
-        isHalfLeave: true,
-        leave,
-        leaveMinutes: 240,
-        actualWorkMinutes: 0,
-        totalMinutes: 240,
-        rawBreakSum,
-        effectiveBreak: rawBreakSum > 0 ? Math.max(MIN_BREAK_MINUTES, rawBreakSum) : 0,
-        breakAutoAdjusted: rawBreakSum > 0 && rawBreakSum < MIN_BREAK_MINUTES,
-        otherSum,
-        expectedClockOut: null,
-        invalidTimeOrder: false,
-        negativeClamped: false
-      };
-    }
-
-    // Only breaks/others entered without clockIn/Out
-    if (rawBreakSum > 0 || otherSum > 0) {
-      const effectiveBreak = rawBreakSum > 0 ? Math.max(MIN_BREAK_MINUTES, rawBreakSum) : 0;
       return {
         hasRecord: true,
         hasCompletedWork: false,
         inProgress: false,
         isFullLeave: false,
-        isHalfLeave: false,
-        leave: '',
-        leaveMinutes: 0,
+        isSpecialLeave: false,
+        isHalfLeave: true,
+        leave,
+        leaveDeductionMinutes: HALF_DAY_MINUTES,
+        targetMinutes: HALF_DAY_MINUTES,
         actualWorkMinutes: 0,
         totalMinutes: 0,
+        stayMinutes: 0,
         rawBreakSum,
-        effectiveBreak,
-        breakAutoAdjusted: rawBreakSum > 0 && rawBreakSum < MIN_BREAK_MINUTES,
         otherSum,
+        rawDeduction,
+        minDeductionRule: 0,
+        effectiveDeduction: rawDeduction,
+        deductionAutoAdjusted: false,
+        deductionExceeded: false,
+        effectiveBreak: rawBreakSum,
+        isUnderHalfTarget: false,
         expectedClockOut: null,
+        expectedBreakNote: 0,
+        invalidTimeOrder: false,
+        negativeClamped: false
+      };
+    }
+
+    // 휴식/기타만 입력된 경우
+    if (rawBreakSum > 0 || otherSum > 0 || record.pendingBreakStart) {
+      return {
+        hasRecord: true,
+        hasCompletedWork: false,
+        inProgress: false,
+        isFullLeave: false,
+        isSpecialLeave: false,
+        isHalfLeave: false,
+        leave: '',
+        leaveDeductionMinutes: 0,
+        targetMinutes: STANDARD_DAY_MINUTES,
+        actualWorkMinutes: 0,
+        totalMinutes: 0,
+        stayMinutes: 0,
+        rawBreakSum,
+        otherSum,
+        rawDeduction,
+        minDeductionRule: 0,
+        effectiveDeduction: rawDeduction,
+        deductionAutoAdjusted: false,
+        deductionExceeded: false,
+        effectiveBreak: rawBreakSum,
+        isUnderHalfTarget: false,
+        expectedClockOut: null,
+        expectedBreakNote: 0,
         invalidTimeOrder: false,
         negativeClamped: false
       };
@@ -352,83 +709,126 @@
       hasCompletedWork: false,
       inProgress: false,
       isFullLeave: false,
+      isSpecialLeave: false,
       isHalfLeave: false,
       leave: '',
-      leaveMinutes: 0,
+      leaveDeductionMinutes: 0,
+      targetMinutes: STANDARD_DAY_MINUTES,
       actualWorkMinutes: 0,
       totalMinutes: 0,
+      stayMinutes: 0,
       rawBreakSum: 0,
-      effectiveBreak: 0,
-      breakAutoAdjusted: false,
       otherSum: 0,
+      rawDeduction: 0,
+      minDeductionRule: 0,
+      effectiveDeduction: 0,
+      deductionAutoAdjusted: false,
+      deductionExceeded: false,
+      effectiveBreak: 0,
+      isUnderHalfTarget: false,
       expectedClockOut: null,
+      expectedBreakNote: 0,
       invalidTimeOrder: false,
       negativeClamped: false
     };
   }
 
+  // ---------- Past Record Migration (08:00 이전 출근 -> 08:00 일괄 보정) ----------
+
+  function migrateRecordsClockIn(recordsObj) {
+    if (!recordsObj || typeof recordsObj !== 'object') return false;
+    let migrated = false;
+    Object.keys(recordsObj).forEach((dateKey) => {
+      const rec = recordsObj[dateKey];
+      if (!rec || typeof rec !== 'object') return;
+      if (rec.clockIn && isBeforeEightAM(rec.clockIn)) {
+        rec.clockIn = '08:00';
+        migrated = true;
+      }
+    });
+    return migrated;
+  }
+
   // ---------- Application State ----------
 
-  const today = getTodayDate();
+  let today = getTodayDate();
   let viewYear = today.year;
   let viewMonthIndex = today.monthIndex;
-  let selectedDateKey = null; // null when no date selected -> hides 업무/휴가 panel
-  let activeColumn = null;    // null | 'work' | 'leave'
+  let selectedDateKey = null;
+  let activeColumn = null; // null | 'work' | 'leave'
 
-  // Working draft lists for the currently opened date's work form
-  let draftBreaks = [];
+  let draftBreaks = []; // numbers (v2.00 legacy) or { start, end, minutes }
   let draftOthers = [];
   let lastBreakFocusToastAt = 0;
 
   let deferredInstallPrompt = null;
 
   function loadState() {
+    let migrated = false;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const records = parsed.records && typeof parsed.records === 'object' ? parsed.records : {};
+        migrated = migrateRecordsClockIn(records);
         return {
-          workerName: typeof parsed.workerName === 'string' ? parsed.workerName : '',
-          theme: parsed.theme && THEME_META[parsed.theme] ? parsed.theme : 'navy',
-          leaveCycleMode: parsed.leaveCycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb',
-          updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
-          lastCloudSyncAt: typeof parsed.lastCloudSyncAt === 'string' ? parsed.lastCloudSyncAt : null,
-          pendingCloudUpload: Boolean(parsed.pendingCloudUpload),
-          lastBackupAt: typeof parsed.lastBackupAt === 'string' ? parsed.lastBackupAt : null,
-          backupSnoozeUntil: typeof parsed.backupSnoozeUntil === 'string' ? parsed.backupSnoozeUntil : null,
-          dirtySinceBackup: Number.isFinite(parsed.dirtySinceBackup) ? parsed.dirtySinceBackup : 0,
-          mandatoryHoursByMonth:
-            parsed.mandatoryHoursByMonth && typeof parsed.mandatoryHoursByMonth === 'object'
-              ? parsed.mandatoryHoursByMonth
-              : {},
-          totalAnnualLeaveByYear:
-            parsed.totalAnnualLeaveByYear && typeof parsed.totalAnnualLeaveByYear === 'object'
-              ? parsed.totalAnnualLeaveByYear
-              : {},
-          records:
-            parsed.records && typeof parsed.records === 'object' ? parsed.records : {}
+          state: {
+            workerName: typeof parsed.workerName === 'string' ? parsed.workerName : '',
+            theme: parsed.theme && THEME_META[parsed.theme] ? parsed.theme : 'navy',
+            leaveCycleMode: parsed.leaveCycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb',
+            updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+            lastCloudSyncAt: typeof parsed.lastCloudSyncAt === 'string' ? parsed.lastCloudSyncAt : null,
+            pendingCloudUpload: Boolean(parsed.pendingCloudUpload),
+            lastBackupAt: typeof parsed.lastBackupAt === 'string' ? parsed.lastBackupAt : null,
+            backupSnoozeUntil: typeof parsed.backupSnoozeUntil === 'string' ? parsed.backupSnoozeUntil : null,
+            dirtySinceBackup: Number.isFinite(parsed.dirtySinceBackup) ? parsed.dirtySinceBackup : 0,
+            mandatoryHoursByMonth:
+              parsed.mandatoryHoursByMonth && typeof parsed.mandatoryHoursByMonth === 'object'
+                ? parsed.mandatoryHoursByMonth
+                : {},
+            mandatoryManualByMonth:
+              parsed.mandatoryManualByMonth && typeof parsed.mandatoryManualByMonth === 'object'
+                ? parsed.mandatoryManualByMonth
+                : {},
+            totalAnnualLeaveByYear:
+              parsed.totalAnnualLeaveByYear && typeof parsed.totalAnnualLeaveByYear === 'object'
+                ? parsed.totalAnnualLeaveByYear
+                : {},
+            usedLeaveOffsetByCycle:
+              parsed.usedLeaveOffsetByCycle && typeof parsed.usedLeaveOffsetByCycle === 'object'
+                ? parsed.usedLeaveOffsetByCycle
+                : {},
+            records
+          },
+          migrated
         };
       }
     } catch (err) {
       console.error('Failed to load state:', err);
     }
     return {
-      workerName: '',
-      theme: 'navy',
-      leaveCycleMode: 'mar-feb',
-      updatedAt: null,
-      lastCloudSyncAt: null,
-      pendingCloudUpload: false,
-      lastBackupAt: null,
-      backupSnoozeUntil: null,
-      dirtySinceBackup: 0,
-      mandatoryHoursByMonth: {},
-      totalAnnualLeaveByYear: {},
-      records: {}
+      state: {
+        workerName: '',
+        theme: 'navy',
+        leaveCycleMode: 'mar-feb',
+        updatedAt: null,
+        lastCloudSyncAt: null,
+        pendingCloudUpload: false,
+        lastBackupAt: null,
+        backupSnoozeUntil: null,
+        dirtySinceBackup: 0,
+        mandatoryHoursByMonth: {},
+        mandatoryManualByMonth: {},
+        totalAnnualLeaveByYear: {},
+        usedLeaveOffsetByCycle: {},
+        records: {}
+      },
+      migrated: false
     };
   }
 
-  let state = loadState();
+  const initialLoad = loadState();
+  let state = initialLoad.state;
   let cloudSyncTimer = null;
   let cloudState = {
     configured: false,
@@ -458,24 +858,85 @@
     }
   }
 
-  function getMandatoryHours(year, monthIndex) {
+  // 매월 1일 (및 해당 월 최초 진입 시) 의무 근로 시간 자동 세팅
+  function ensureMonthAutoMandatorySeeded(year, monthIndex, persist = true) {
     const mk = toMonthKey(year, monthIndex);
-    const val = state.mandatoryHoursByMonth[mk];
-    return typeof val === 'number' && val > 0 ? val : DEFAULT_MANDATORY_HOURS;
+    if (state.mandatoryManualByMonth && state.mandatoryManualByMonth[mk]) {
+      return state.mandatoryHoursByMonth[mk];
+    }
+    const auto = computeAutoMandatoryHours(year, monthIndex);
+    if (state.mandatoryHoursByMonth[mk] !== auto.recommendedHours) {
+      state.mandatoryHoursByMonth[mk] = auto.recommendedHours;
+      if (persist) {
+        saveState({ skipCloud: true, touchUpdatedAt: false });
+      }
+    }
+    return auto.recommendedHours;
+  }
+
+  function getBaseMandatoryHours(year, monthIndex) {
+    const mk = toMonthKey(year, monthIndex);
+    if (state.mandatoryManualByMonth && state.mandatoryManualByMonth[mk]) {
+      const val = state.mandatoryHoursByMonth[mk];
+      if (typeof val === 'number' && val > 0) return val;
+    }
+    return computeAutoMandatoryHours(year, monthIndex).recommendedHours;
+  }
+
+  function getMonthLeaveDeductionMinutes(year, monthIndex) {
+    const prefix = `${year}-${pad2(monthIndex + 1)}-`;
+    let total = 0;
+    Object.keys(state.records).forEach((dateKey) => {
+      if (!dateKey.startsWith(prefix)) return;
+      const rec = state.records[dateKey];
+      if (!rec || !rec.leave) return;
+      total += LEAVE_MANDATORY_DEDUCTION_MINUTES[rec.leave] || 0;
+    });
+    return total;
+  }
+
+  function getEffectiveMandatoryInfo(year, monthIndex) {
+    const mk = toMonthKey(year, monthIndex);
+    const auto = computeAutoMandatoryHours(year, monthIndex);
+    const isManual = Boolean(state.mandatoryManualByMonth && state.mandatoryManualByMonth[mk]);
+    const baseHours = getBaseMandatoryHours(year, monthIndex);
+    const leaveDeductionMinutes = getMonthLeaveDeductionMinutes(year, monthIndex);
+    const effectiveMinutes = Math.max(0, baseHours * 60 - leaveDeductionMinutes);
+    const effectiveHours = Math.round((effectiveMinutes / 60) * 10) / 10;
+
+    return {
+      mk,
+      auto,
+      isManual,
+      baseHours,
+      leaveDeductionMinutes,
+      leaveDeductionHours: Math.round((leaveDeductionMinutes / 60) * 10) / 10,
+      effectiveMinutes,
+      effectiveHours
+    };
   }
 
   function getLeaveCycleStartYear(year, monthIndex) {
     if (state.leaveCycleMode === 'jan-dec') {
       return year;
     }
-    // 기본: 올해 3월(monthIndex 2) ~ 다음해 2월(monthIndex 1)
     return monthIndex >= 2 ? year : year - 1;
+  }
+
+  function getLeaveCycleKey(mode, startYear) {
+    return `${mode}_${startYear}`;
   }
 
   function getTotalAnnualLeave(cycleStartYear) {
     const yk = String(cycleStartYear);
     const val = state.totalAnnualLeaveByYear[yk];
     return typeof val === 'number' && val >= 0 ? val : DEFAULT_ANNUAL_LEAVE;
+  }
+
+  function getUsedLeaveOffset(mode, startYear) {
+    const key = getLeaveCycleKey(mode, startYear);
+    const val = state.usedLeaveOffsetByCycle ? state.usedLeaveOffsetByCycle[key] : 0;
+    return Number.isFinite(val) ? val : 0;
   }
 
   function computeAnnualLeaveStats(year, monthIndex) {
@@ -487,26 +948,31 @@
     const periodLabel = mode === 'jan-dec'
       ? `${startYear}.01~${startYear}.12`
       : `${startYear}.03~${endYear}.02`;
-    let usedDays = 0;
+    let calendarUsedDays = 0;
 
     Object.keys(state.records).forEach((dateKey) => {
       if (dateKey < startKey || dateKey > endKey) return;
       const rec = state.records[dateKey];
       if (!rec || !rec.leave) return;
-      usedDays += LEAVE_DEDUCTION_DAYS[rec.leave] || 0;
+      calendarUsedDays += LEAVE_DEDUCTION_DAYS[rec.leave] || 0;
     });
 
+    const roundedCalendarUsed = Math.round(calendarUsedDays * 10) / 10;
+    const manualOffset = Math.round(getUsedLeaveOffset(mode, startYear) * 10) / 10;
     const totalDays = getTotalAnnualLeave(startYear);
-    const roundedUsed = Math.round(usedDays * 10) / 10;
-    const remainingDays = Math.round((totalDays - roundedUsed) * 10) / 10;
+    const usedDays = Math.max(0, Math.round((roundedCalendarUsed + manualOffset) * 10) / 10);
+    const remainingDays = Math.round((totalDays - usedDays) * 10) / 10;
 
     return {
       mode,
       startYear,
       endYear,
+      cycleKey: getLeaveCycleKey(mode, startYear),
       periodLabel,
       totalDays,
-      usedDays: roundedUsed,
+      calendarUsedDays: roundedCalendarUsed,
+      manualOffset,
+      usedDays,
       remainingDays
     };
   }
@@ -514,28 +980,32 @@
   function computeMonthStats(year, monthIndex) {
     const prefix = `${year}-${pad2(monthIndex + 1)}-`;
     let totalMinutes = 0;
-    let workDays = 0;
+    let workDayCount = 0;
+    let weightedWorkDays = 0;
+    let overUnderMinutes = 0;
 
     Object.keys(state.records).forEach((dateKey) => {
       if (!dateKey.startsWith(prefix)) return;
       const calc = computeDayWork(state.records[dateKey]);
       if (calc.hasCompletedWork) {
         totalMinutes += calc.totalMinutes;
-        workDays += 1;
+        workDayCount += 1;
+        weightedWorkDays += calc.isHalfLeave ? 0.5 : 1;
+        overUnderMinutes += calc.totalMinutes - calc.targetMinutes;
       }
     });
 
-    const mandatoryHours = getMandatoryHours(year, monthIndex);
-    const mandatoryMinutes = mandatoryHours * 60;
-    const avgMinutes = workDays > 0 ? Math.round(totalMinutes / workDays) : 0;
-    const remainingMinutes = mandatoryMinutes - totalMinutes;
-    const overUnderMinutes = totalMinutes - workDays * STANDARD_DAY_MINUTES;
+    const mandatoryInfo = getEffectiveMandatoryInfo(year, monthIndex);
+    const avgMinutes = weightedWorkDays > 0 ? Math.round(totalMinutes / weightedWorkDays) : 0;
+    const remainingMinutes = mandatoryInfo.effectiveMinutes - totalMinutes;
 
     return {
-      mandatoryHours,
-      mandatoryMinutes,
+      mandatoryInfo,
+      mandatoryHours: mandatoryInfo.effectiveHours,
+      mandatoryMinutes: mandatoryInfo.effectiveMinutes,
       totalMinutes,
-      workDays,
+      workDays: workDayCount,
+      weightedWorkDays,
       avgMinutes,
       remainingMinutes,
       overUnderMinutes
@@ -547,6 +1017,8 @@
   const el = {
     workerNameInput: document.getElementById('workerNameInput'),
     mandatoryHoursInput: document.getElementById('mandatoryHoursInput'),
+    mandatorySubMeta: document.getElementById('mandatorySubMeta'),
+    btnResetAutoMandatory: document.getElementById('btnResetAutoMandatory'),
     btnPrevMonth: document.getElementById('btnPrevMonth'),
     btnNextMonth: document.getElementById('btnNextMonth'),
     btnCurrentMonthLabel: document.getElementById('btnCurrentMonthLabel'),
@@ -570,8 +1042,10 @@
     inputClockIn: document.getElementById('inputClockIn'),
     inputClockOut: document.getElementById('inputClockOut'),
     inputNextDay: document.getElementById('inputNextDay'),
-    inputBreakMinutes: document.getElementById('inputBreakMinutes'),
+    inputBreakStart: document.getElementById('inputBreakStart'),
+    inputBreakEnd: document.getElementById('inputBreakEnd'),
     btnAddBreak: document.getElementById('btnAddBreak'),
+    breakRuleHint: document.getElementById('breakRuleHint'),
     breakSumLive: document.getElementById('breakSumLive'),
     breakEntryList: document.getElementById('breakEntryList'),
     inputOtherMinutes: document.getElementById('inputOtherMinutes'),
@@ -600,9 +1074,12 @@
 
     annualLeaveYearBadge: document.getElementById('annualLeaveYearBadge'),
     totalAnnualLeaveInput: document.getElementById('totalAnnualLeaveInput'),
-    statUsedLeave: document.getElementById('statUsedLeave'),
+    usedAnnualLeaveInput: document.getElementById('usedAnnualLeaveInput'),
     statRemainingLeave: document.getElementById('statRemainingLeave'),
     statRemainingLeaveBox: document.getElementById('statRemainingLeaveBox'),
+    usedLeaveOffsetRow: document.getElementById('usedLeaveOffsetRow'),
+    usedLeaveOffsetText: document.getElementById('usedLeaveOffsetText'),
+    btnResetUsedLeaveOffset: document.getElementById('btnResetUsedLeaveOffset'),
 
     dailyDateNum: document.getElementById('dailyDateNum'),
     dailyDayWeek: document.getElementById('dailyDayWeek'),
@@ -619,6 +1096,28 @@
     infoOtherSub: document.getElementById('infoOtherSub'),
 
     toastContainer: document.getElementById('toastContainer'),
+
+    // v2.50 Central Time Picker Modal
+    timePickerModal: document.getElementById('timePickerModal'),
+    timePickerTitle: document.getElementById('timePickerTitle'),
+    btnCloseTimeModal: document.getElementById('btnCloseTimeModal'),
+    tpPreviewPeriod: document.getElementById('tpPreviewPeriod'),
+    tpPreviewClock: document.getElementById('tpPreviewClock'),
+    tpPreview24: document.getElementById('tpPreview24'),
+    tpEarlyClockInHint: document.getElementById('tpEarlyClockInHint'),
+    btnTpAm: document.getElementById('btnTpAm'),
+    btnTpPm: document.getElementById('btnTpPm'),
+    tpHourInput: document.getElementById('tpHourInput'),
+    tpMinuteInput: document.getElementById('tpMinuteInput'),
+    btnTpNow: document.getElementById('btnTpNow'),
+    btnTpClear: document.getElementById('btnTpClear'),
+    btnTpCancel: document.getElementById('btnTpCancel'),
+    btnTpSave: document.getElementById('btnTpSave'),
+
+    // v2.50 Half-Day Under-4h Alert Modal
+    workAlertModal: document.getElementById('workAlertModal'),
+    workAlertMain: document.getElementById('workAlertMain'),
+    workAlertSub: document.getElementById('workAlertSub'),
 
     btnInstallApp: document.getElementById('btnInstallApp'),
     installModal: document.getElementById('installModal'),
@@ -653,7 +1152,7 @@
     inputImportJson: document.getElementById('inputImportJson'),
     btnResetMonthData: document.getElementById('btnResetMonthData'),
 
-    // v2.00 Cloud Elements
+    // Cloud Elements
     btnOpenCloud: document.getElementById('btnOpenCloud'),
     cloudStatusText: document.getElementById('cloudStatusText'),
     cloudModal: document.getElementById('cloudModal'),
@@ -683,6 +1182,179 @@
     btnUseLocalSync: document.getElementById('btnUseLocalSync')
   };
 
+  // ---------- Time Trigger Helpers ----------
+
+  function getTimeFieldValue(triggerEl) {
+    return (triggerEl && triggerEl.dataset.value) || '';
+  }
+
+  function setTimeFieldValue(triggerEl, hhmm) {
+    if (!triggerEl) return;
+    const clean = parseTimeToMinutes(hhmm) !== null ? hhmm : '';
+    triggerEl.dataset.value = clean;
+    triggerEl.classList.toggle('is-empty', !clean);
+    const span = triggerEl.querySelector('.time-trigger-text');
+    if (span) {
+      span.textContent = clean ? formatTimeWithAmPm(clean) : '--:--';
+    }
+  }
+
+  // ---------- Central Custom Time Picker Modal Controller ----------
+
+  const timePickerState = {
+    targetEl: null,
+    fieldType: '',
+    period: 'AM', // 'AM' | 'PM'
+    hour12: 8,    // 1..12
+    minute: 0     // 0..59
+  };
+
+  function getTimePickerHHMM() {
+    let h24 = timePickerState.hour12 % 12;
+    if (timePickerState.period === 'PM') h24 += 12;
+    return `${pad2(h24)}:${pad2(timePickerState.minute)}`;
+  }
+
+  function setTimePickerFromHHMM(hhmm) {
+    const min = parseTimeToMinutes(hhmm);
+    if (min === null) {
+      const now = new Date();
+      const h24 = now.getHours();
+      timePickerState.period = h24 < 12 ? 'AM' : 'PM';
+      timePickerState.hour12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      timePickerState.minute = now.getMinutes();
+      return;
+    }
+    const h24 = Math.floor(min / 60);
+    timePickerState.period = h24 < 12 ? 'AM' : 'PM';
+    timePickerState.hour12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    timePickerState.minute = min % 60;
+  }
+
+  function renderTimePickerModal() {
+    const isAm = timePickerState.period === 'AM';
+    const hhmm = getTimePickerHHMM();
+
+    el.btnTpAm.classList.toggle('active', isAm);
+    el.btnTpAm.setAttribute('aria-pressed', String(isAm));
+    el.btnTpPm.classList.toggle('active', !isAm);
+    el.btnTpPm.setAttribute('aria-pressed', String(!isAm));
+
+    if (document.activeElement !== el.tpHourInput) {
+      el.tpHourInput.value = pad2(timePickerState.hour12);
+    }
+    if (document.activeElement !== el.tpMinuteInput) {
+      el.tpMinuteInput.value = pad2(timePickerState.minute);
+    }
+
+    el.tpPreviewPeriod.textContent = isAm ? '오전' : '오후';
+    el.tpPreviewClock.textContent = `${pad2(timePickerState.hour12)}:${pad2(timePickerState.minute)}`;
+    el.tpPreview24.textContent = `24H ${hhmm}`;
+
+    const showEarlyHint = timePickerState.fieldType === 'clockIn' && isBeforeEightAM(hhmm);
+    el.tpEarlyClockInHint.classList.toggle('hidden', !showEarlyHint);
+  }
+
+  function openTimePickerModal(triggerEl) {
+    if (!triggerEl) return;
+    timePickerState.targetEl = triggerEl;
+    timePickerState.fieldType = triggerEl.dataset.timeField || '';
+    el.timePickerTitle.textContent = `${triggerEl.dataset.label || '시간'} 입력`;
+
+    const existing = getTimeFieldValue(triggerEl);
+    if (existing) {
+      setTimePickerFromHHMM(existing);
+    } else if (timePickerState.fieldType === 'clockIn') {
+      setTimePickerFromHHMM('08:00');
+    } else if (timePickerState.fieldType === 'clockOut') {
+      setTimePickerFromHHMM('17:00');
+    } else if (timePickerState.fieldType === 'breakStart') {
+      setTimePickerFromHHMM('12:00');
+    } else if (timePickerState.fieldType === 'breakEnd') {
+      const startVal = getTimeFieldValue(el.inputBreakStart);
+      const startMin = parseTimeToMinutes(startVal);
+      if (startMin !== null) {
+        setTimePickerFromHHMM(minutesToHHMM(startMin + 30));
+      } else {
+        setTimePickerFromHHMM('12:30');
+      }
+    } else {
+      setTimePickerFromHHMM('');
+    }
+
+    // Clear active focus before setting input values
+    el.tpHourInput.value = pad2(timePickerState.hour12);
+    el.tpMinuteInput.value = pad2(timePickerState.minute);
+    renderTimePickerModal();
+    openModal('timePickerModal');
+  }
+
+  function commitTimePickerTypedInputs() {
+    const rawH = el.tpHourInput.value.trim();
+    if (rawH !== '') {
+      let h = Math.floor(Number(rawH));
+      if (Number.isFinite(h)) {
+        if (h === 0) {
+          timePickerState.period = 'AM';
+          timePickerState.hour12 = 12;
+        } else if (h >= 13 && h <= 23) {
+          timePickerState.period = 'PM';
+          timePickerState.hour12 = h - 12;
+        } else if (h >= 1 && h <= 12) {
+          timePickerState.hour12 = h;
+        } else {
+          timePickerState.hour12 = 12;
+        }
+      }
+    }
+
+    const rawM = el.tpMinuteInput.value.trim();
+    if (rawM !== '') {
+      let m = Math.floor(Number(rawM));
+      if (Number.isFinite(m)) {
+        timePickerState.minute = Math.max(0, Math.min(59, m));
+      }
+    }
+  }
+
+  function showHalfLeaveUnder4hAlert(actualMinutes) {
+    el.workAlertMain.textContent = '근로 시간이 4시간 미만입니다.';
+    el.workAlertSub.textContent =
+      `반차일은 출근 후 최소 4시간 근로가 필요합니다. (현재 근로 시간: ${formatHoursMinutes(actualMinutes)})`;
+    openModal('workAlertModal');
+  }
+
+  function checkHalfLeaveUnder4hOnClockOut() {
+    if (!selectedDateKey) return;
+    const rec = state.records[selectedDateKey] || {};
+    if (!isHalfDayLeave(rec.leave || '')) return;
+
+    const previewRec = buildDraftPreviewRecord();
+    if (!previewRec.clockIn || !previewRec.clockOut) return;
+    const calc = computeDayWork(previewRec);
+    if (!calc.invalidTimeOrder && calc.isUnderHalfTarget) {
+      showHalfLeaveUnder4hAlert(calc.actualWorkMinutes);
+    }
+  }
+
+  function applyTimeValueToField(triggerEl, rawHHMM, options = {}) {
+    if (!triggerEl) return;
+    const fieldType = triggerEl.dataset.timeField || '';
+    let valueToSet = rawHHMM;
+
+    if (fieldType === 'clockIn' && valueToSet && isBeforeEightAM(valueToSet)) {
+      valueToSet = '08:00';
+      showToast('오전 8시 이전 출근은 08:00으로 자동 세팅됩니다.', 'info', 2200);
+    }
+
+    setTimeFieldValue(triggerEl, valueToSet);
+    renderWorkPreview();
+
+    if (fieldType === 'clockOut' && valueToSet && !options.skipHalfAlert) {
+      checkHalfLeaveUnder4hOnClockOut();
+    }
+  }
+
   // ---------- Theme Mode ----------
 
   function applyTheme(themeId, persist = true) {
@@ -695,18 +1367,11 @@
     document.documentElement.style.colorScheme = schemeValue;
 
     const metaColorScheme = document.querySelector('meta[name="color-scheme"]');
-    if (metaColorScheme) {
-      metaColorScheme.setAttribute('content', schemeValue);
-    }
+    if (metaColorScheme) metaColorScheme.setAttribute('content', schemeValue);
     const metaSupportedScheme = document.querySelector('meta[name="supported-color-schemes"]');
-    if (metaSupportedScheme) {
-      metaSupportedScheme.setAttribute('content', schemeValue);
-    }
-
+    if (metaSupportedScheme) metaSupportedScheme.setAttribute('content', schemeValue);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', THEME_META[validId].themeColor);
-    }
+    if (metaTheme) metaTheme.setAttribute('content', THEME_META[validId].themeColor);
 
     document.querySelectorAll('.theme-option-btn').forEach((btn) => {
       const isActive = btn.dataset.themeId === validId;
@@ -767,7 +1432,6 @@
   function renderBackupReminderBanner() {
     if (!el.backupReminderBanner) return;
 
-    // Cloud auto-backup active -> no need to nag with local manual backup banner
     if (cloudState.user && cloudState.ready) {
       el.backupReminderBanner.classList.add('hidden');
       return;
@@ -779,7 +1443,6 @@
       return;
     }
 
-    // Check snooze window
     if (state.backupSnoozeUntil) {
       const snoozeTime = new Date(state.backupSnoozeUntil).getTime();
       if (!Number.isNaN(snoozeTime) && Date.now() < snoozeTime) {
@@ -818,7 +1481,7 @@
     el.backupReminderBanner.classList.toggle('hidden', !shouldShow);
   }
 
-  // ---------- v2.00 Cloud Auto-Backup & Sync Engine ----------
+  // ---------- Cloud Auto-Backup & Sync Engine ----------
 
   function buildCloudPayload() {
     return {
@@ -827,7 +1490,9 @@
       leaveCycleMode: state.leaveCycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb',
       updatedAt: state.updatedAt || new Date().toISOString(),
       mandatoryHoursByMonth: state.mandatoryHoursByMonth || {},
+      mandatoryManualByMonth: state.mandatoryManualByMonth || {},
       totalAnnualLeaveByYear: state.totalAnnualLeaveByYear || {},
+      usedLeaveOffsetByCycle: state.usedLeaveOffsetByCycle || {},
       records: state.records || {}
     };
   }
@@ -836,20 +1501,26 @@
     if (!dataObj || typeof dataObj !== 'object') return false;
     const recCount = dataObj.records ? Object.keys(dataObj.records).length : 0;
     const hasWorker = Boolean(dataObj.workerName && dataObj.workerName.trim());
-    const hasMandatory = dataObj.mandatoryHoursByMonth && Object.keys(dataObj.mandatoryHoursByMonth).length > 0;
+    const hasMandatory = dataObj.mandatoryManualByMonth && Object.keys(dataObj.mandatoryManualByMonth).length > 0;
     const hasLeave = dataObj.totalAnnualLeaveByYear && Object.keys(dataObj.totalAnnualLeaveByYear).length > 0;
-    return recCount > 0 || hasWorker || hasMandatory || hasLeave;
+    const hasOffset = dataObj.usedLeaveOffsetByCycle && Object.keys(dataObj.usedLeaveOffsetByCycle).length > 0;
+    return recCount > 0 || hasWorker || hasMandatory || hasLeave || hasOffset;
   }
 
   function applyCloudDataToLocal(cloudData) {
     if (!cloudData || typeof cloudData !== 'object') return;
+    const clonedRecords = cloudData.records && typeof cloudData.records === 'object'
+      ? JSON.parse(JSON.stringify(cloudData.records))
+      : {};
+    const migrated = migrateRecordsClockIn(clonedRecords);
+
     state = {
       workerName: typeof cloudData.workerName === 'string' ? cloudData.workerName : '',
       theme: cloudData.theme && THEME_META[cloudData.theme] ? cloudData.theme : (state.theme || 'navy'),
       leaveCycleMode: cloudData.leaveCycleMode === 'jan-dec' ? 'jan-dec' : 'mar-feb',
       updatedAt: typeof cloudData.updatedAt === 'string' ? cloudData.updatedAt : new Date().toISOString(),
       lastCloudSyncAt: new Date().toISOString(),
-      pendingCloudUpload: false,
+      pendingCloudUpload: migrated,
       lastBackupAt: new Date().toISOString(),
       backupSnoozeUntil: null,
       dirtySinceBackup: 0,
@@ -857,16 +1528,22 @@
         cloudData.mandatoryHoursByMonth && typeof cloudData.mandatoryHoursByMonth === 'object'
           ? { ...cloudData.mandatoryHoursByMonth }
           : {},
+      mandatoryManualByMonth:
+        cloudData.mandatoryManualByMonth && typeof cloudData.mandatoryManualByMonth === 'object'
+          ? { ...cloudData.mandatoryManualByMonth }
+          : {},
       totalAnnualLeaveByYear:
         cloudData.totalAnnualLeaveByYear && typeof cloudData.totalAnnualLeaveByYear === 'object'
           ? { ...cloudData.totalAnnualLeaveByYear }
           : {},
-      records:
-        cloudData.records && typeof cloudData.records === 'object'
-          ? JSON.parse(JSON.stringify(cloudData.records))
-          : {}
+      usedLeaveOffsetByCycle:
+        cloudData.usedLeaveOffsetByCycle && typeof cloudData.usedLeaveOffsetByCycle === 'object'
+          ? { ...cloudData.usedLeaveOffsetByCycle }
+          : {},
+      records: clonedRecords
     };
-    saveState({ skipCloud: true, touchUpdatedAt: false });
+    ensureMonthAutoMandatorySeeded(today.year, today.monthIndex, false);
+    saveState({ skipCloud: !migrated, touchUpdatedAt: migrated });
     applyTheme(state.theme, false);
     if (selectedDateKey) loadDraftFromRecord(selectedDateKey);
     renderAll();
@@ -881,14 +1558,23 @@
     const mergedRecords = preferLocal
       ? { ...(cloudData.records || {}), ...(localData.records || {}) }
       : { ...(localData.records || {}), ...(cloudData.records || {}) };
+    migrateRecordsClockIn(mergedRecords);
 
     const mergedMandatory = preferLocal
       ? { ...(cloudData.mandatoryHoursByMonth || {}), ...(localData.mandatoryHoursByMonth || {}) }
       : { ...(localData.mandatoryHoursByMonth || {}), ...(cloudData.mandatoryHoursByMonth || {}) };
 
+    const mergedMandatoryManual = preferLocal
+      ? { ...(cloudData.mandatoryManualByMonth || {}), ...(localData.mandatoryManualByMonth || {}) }
+      : { ...(localData.mandatoryManualByMonth || {}), ...(cloudData.mandatoryManualByMonth || {}) };
+
     const mergedLeave = preferLocal
       ? { ...(cloudData.totalAnnualLeaveByYear || {}), ...(localData.totalAnnualLeaveByYear || {}) }
       : { ...(localData.totalAnnualLeaveByYear || {}), ...(cloudData.totalAnnualLeaveByYear || {}) };
+
+    const mergedOffsets = preferLocal
+      ? { ...(cloudData.usedLeaveOffsetByCycle || {}), ...(localData.usedLeaveOffsetByCycle || {}) }
+      : { ...(localData.usedLeaveOffsetByCycle || {}), ...(cloudData.usedLeaveOffsetByCycle || {}) };
 
     return {
       workerName: preferLocal
@@ -902,7 +1588,9 @@
         : (cloudData.leaveCycleMode || localData.leaveCycleMode || 'mar-feb'),
       updatedAt: new Date().toISOString(),
       mandatoryHoursByMonth: mergedMandatory,
+      mandatoryManualByMonth: mergedMandatoryManual,
       totalAnnualLeaveByYear: mergedLeave,
+      usedLeaveOffsetByCycle: mergedOffsets,
       records: mergedRecords
     };
   }
@@ -946,7 +1634,6 @@
       text.textContent = hhmm ? `☁️ Google 자동 백업됨 · ${hhmm}` : '☁️ Google 자동 백업 활성';
     }
 
-    // Modal views
     el.cloudUnconfiguredView.classList.toggle('hidden', cloudState.configured);
     el.cloudSignedOutView.classList.toggle('hidden', !cloudState.configured || Boolean(cloudState.user));
     el.cloudSignedInView.classList.toggle('hidden', !cloudState.configured || !cloudState.user);
@@ -1059,11 +1746,9 @@
       const cloudHas = hasMeaningfulData(cloudData);
 
       if (cloudHas && !localHas) {
-        // New device or cleared browser storage -> Auto restore 100%!
         applyCloudDataToLocal(cloudData);
         showToast('☁️ 클라우드에서 근무·연차 기록을 자동 복구했습니다!', 'info', 2500);
       } else if (!cloudHas && localHas) {
-        // First cloud backup of existing local data
         await flushCloudUpload(true);
         showToast('☁️ 현재 기기의 기록을 클라우드에 첫 자동 백업했습니다!', 'info', 2500);
       } else if (cloudHas && localHas) {
@@ -1073,25 +1758,20 @@
           state.pendingCloudUpload = false;
           saveState({ skipCloud: true, touchUpdatedAt: false });
         } else if (!state.pendingCloudUpload && cloudData.updatedAt && (!state.updatedAt || cloudData.updatedAt > state.updatedAt)) {
-          // Cloud is cleanly newer with no unsynced local edits -> auto update
           applyCloudDataToLocal(cloudData);
           showToast('☁️ 다른 기기에서 수정된 최신 기록을 불러왔습니다.');
         } else if (state.pendingCloudUpload && (!cloudData.updatedAt || (state.updatedAt && state.updatedAt > cloudData.updatedAt))) {
-          // Local was edited offline and is newer -> push
           await flushCloudUpload(true);
           showToast('☁️ 오프라인 변경 사항을 클라우드에 동기화했습니다.');
         } else {
-          // Both sides diverged -> let user safely merge or choose
           openSyncConflictModal(cloudData);
         }
       } else {
-        // Both empty -> ready for future auto-backups
         state.lastCloudSyncAt = new Date().toISOString();
         state.pendingCloudUpload = false;
         saveState({ skipCloud: true, touchUpdatedAt: false });
       }
 
-      // Subscribe to real-time updates from other devices
       cloudApi.subscribeCloudState(user.uid, (remoteData) => {
         if (!remoteData || !remoteData.updatedAt) return;
         if (remoteData.updatedAt === state.updatedAt) return;
@@ -1112,10 +1792,7 @@
 
   function parseFirebaseConfigInput(rawText) {
     const trimmed = String(rawText || '').trim();
-    if (!trimmed) {
-      throw new Error('Firebase 설정 내용을 붙여넣어 주세요.');
-    }
-    // Extract object literal between first { and last }
+    if (!trimmed) throw new Error('Firebase 설정 내용을 붙여넣어 주세요.');
     const start = trimmed.indexOf('{');
     const end = trimmed.lastIndexOf('}');
     if (start === -1 || end === -1 || end <= start) {
@@ -1125,7 +1802,6 @@
     try {
       return JSON.parse(objBody);
     } catch {
-      // Allow JS object literal with unquoted keys / single quotes copied directly from Firebase Console
       const normalized = objBody
         .replace(/\/\/[^\n]*/g, '')
         .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -1163,7 +1839,7 @@
     });
   }
 
-  // ---------- Toast Notification (Exact 2000ms) ----------
+  // ---------- Toast Notification ----------
 
   function showToast(message, variant = 'info', durationMs = 2000) {
     const item = document.createElement('div');
@@ -1183,7 +1859,24 @@
 
   function renderProfileBar() {
     el.workerNameInput.value = state.workerName;
-    el.mandatoryHoursInput.value = getMandatoryHours(viewYear, viewMonthIndex);
+    const info = getEffectiveMandatoryInfo(viewYear, viewMonthIndex);
+    if (document.activeElement !== el.mandatoryHoursInput) {
+      el.mandatoryHoursInput.value = info.effectiveHours;
+    }
+
+    if (el.btnResetAutoMandatory) {
+      el.btnResetAutoMandatory.classList.toggle('hidden', !info.isManual);
+    }
+
+    if (el.mandatorySubMeta) {
+      if (info.leaveDeductionMinutes > 0) {
+        el.mandatorySubMeta.textContent = `기본 ${info.baseHours}h - 휴가 ${info.leaveDeductionHours}h`;
+      } else if (info.isManual) {
+        el.mandatorySubMeta.textContent = `수동 (자동 ${info.auto.recommendedHours}h)`;
+      } else {
+        el.mandatorySubMeta.textContent = `자동 · 평일 ${info.auto.weekdayWorkDays}일 (min ${info.auto.hoursA}/${info.auto.hoursB})`;
+      }
+    }
   }
 
   function renderCalendar() {
@@ -1192,6 +1885,7 @@
 
     const firstDayOfWeek = new Date(viewYear, viewMonthIndex, 1).getDay();
     const daysInMonth = new Date(viewYear, viewMonthIndex + 1, 0).getDate();
+    const holidays = getKoreanHolidaysForYear(viewYear);
 
     for (let i = 0; i < firstDayOfWeek; i++) {
       const emptyCell = document.createElement('div');
@@ -1202,6 +1896,7 @@
     for (let day = 1; day <= daysInMonth; day++) {
       const dateKey = toDateKey(viewYear, viewMonthIndex, day);
       const dayOfWeek = (firstDayOfWeek + day - 1) % 7;
+      const isHoliday = holidays.has(dateKey);
       const record = state.records[dateKey];
       const calc = computeDayWork(record);
 
@@ -1209,28 +1904,32 @@
       btn.type = 'button';
       btn.className = 'day-cell';
       btn.dataset.date = dateKey;
-      btn.setAttribute('aria-label', `${viewYear}년 ${viewMonthIndex + 1}월 ${day}일`);
+      btn.setAttribute('aria-label', `${viewYear}년 ${viewMonthIndex + 1}월 ${day}일${isHoliday ? ' (공휴일)' : ''}`);
 
       if (dayOfWeek === 0) btn.classList.add('is-sun');
       if (dayOfWeek === 6) btn.classList.add('is-sat');
+      if (isHoliday) btn.classList.add('is-holiday');
       if (dateKey === today.key) btn.classList.add('day-today');
       if (dateKey === selectedDateKey) btn.classList.add('day-selected');
 
       // Date Color Rules:
-      // 연차/공가 -> Purple
-      // > 8h -> Green, == 8h -> Blue, < 8h -> Red
+      // 종일 휴가 -> Purple
+      // 완료 실근무 -> 일반은 8시간 기준, 반차는 4시간 기준 (초과 그린 / 일치 블루 / 미만 레드)
+      // 반차 미입력 -> Purple + 반차 점
       if (calc.isFullLeave) {
         btn.classList.add('day-leave');
       } else if (calc.hasCompletedWork) {
-        if (calc.totalMinutes > STANDARD_DAY_MINUTES) {
+        if (calc.totalMinutes > calc.targetMinutes) {
           btn.classList.add('day-over');
-        } else if (calc.totalMinutes === STANDARD_DAY_MINUTES) {
+        } else if (calc.totalMinutes === calc.targetMinutes) {
           btn.classList.add('day-exact');
         } else {
           btn.classList.add('day-under');
         }
       } else if (calc.inProgress) {
         btn.classList.add('day-working');
+      } else if (calc.isHalfLeave) {
+        btn.classList.add('day-leave');
       }
 
       const circle = document.createElement('span');
@@ -1267,28 +1966,31 @@
     if (calc.isSpecialLeave) {
       el.selectedDateBadge.textContent = '특별 휴가 (근로·연차 제외)';
     } else if (calc.isFullLeave) {
-      el.selectedDateBadge.textContent = `${calc.leave} · 8시간`;
+      el.selectedDateBadge.textContent = `${calc.leave} · 의무 -8시간`;
     } else if (calc.hasCompletedWork) {
-      el.selectedDateBadge.textContent = formatHoursMinutes(calc.totalMinutes);
+      el.selectedDateBadge.textContent = calc.isHalfLeave
+        ? `${calc.leave} · 실근무 ${formatHoursMinutes(calc.totalMinutes)}`
+        : formatHoursMinutes(calc.totalMinutes);
     } else if (calc.inProgress) {
-      el.selectedDateBadge.textContent = `근무 중 (${record.clockIn}~)`;
+      el.selectedDateBadge.textContent = `근무 중 (${normalizeClockIn(record.clockIn)}~)`;
+    } else if (calc.isHalfLeave) {
+      el.selectedDateBadge.textContent = `${calc.leave} · 의무 -4시간`;
     } else {
       el.selectedDateBadge.textContent = '미입력';
     }
 
-    // Column summaries
     if (record && (record.clockIn || record.clockOut)) {
+      const inDisp = normalizeClockIn(record.clockIn) || '--:--';
       const outLabel = record.clockOut
         ? (record.nextDay ? `익일 ${record.clockOut}` : record.clockOut)
         : '근무 중';
-      el.workColSub.textContent = `${record.clockIn || '--:--'} ~ ${outLabel}`;
+      el.workColSub.textContent = `${inDisp} ~ ${outLabel}`;
     } else {
       el.workColSub.textContent = '출근·휴식·퇴근·기타 입력';
     }
 
     el.leaveColSub.textContent = calc.leave ? `${calc.leave} 적용 중` : '연차·반차·공가 선택';
 
-    // Active column state
     el.btnColWork.classList.toggle('active', activeColumn === 'work');
     el.btnColWork.setAttribute('aria-expanded', String(activeColumn === 'work'));
     el.btnColLeave.classList.toggle('active', activeColumn === 'leave');
@@ -1306,12 +2008,13 @@
 
   function loadDraftFromRecord(dateKey) {
     const rec = state.records[dateKey] || {};
-    el.inputClockIn.value = rec.clockIn || '';
-    el.inputClockOut.value = rec.clockOut || '';
+    setTimeFieldValue(el.inputClockIn, normalizeClockIn(rec.clockIn || ''));
+    setTimeFieldValue(el.inputClockOut, rec.clockOut || '');
     el.inputNextDay.checked = Boolean(rec.nextDay);
-    el.inputBreakMinutes.value = '';
+    setTimeFieldValue(el.inputBreakStart, rec.pendingBreakStart || '');
+    setTimeFieldValue(el.inputBreakEnd, '');
     el.inputOtherMinutes.value = '';
-    draftBreaks = Array.isArray(rec.breaks) ? [...rec.breaks] : [];
+    draftBreaks = Array.isArray(rec.breaks) ? JSON.parse(JSON.stringify(rec.breaks)) : [];
     draftOthers = Array.isArray(rec.others) ? [...rec.others] : [];
   }
 
@@ -1328,12 +2031,17 @@
         '특별 휴가(연차·의무근로 미포함)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 \'없음\'으로 변경해 주세요.';
     } else {
       el.workFullLeaveNotice.innerHTML =
-        '연차/공가(8시간 인정)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 \'없음\' 또는 \'반차\'로 변경해 주세요.';
+        '연차/공가(의무 -8시간)가 적용된 날짜입니다. 실근무를 입력하려면 <strong>휴가</strong>에서 \'없음\' 또는 \'반차\'로 변경해 주세요.';
     }
     el.workHalfLeaveNotice.classList.toggle('hidden', !halfLeave);
     if (halfLeave) {
       el.halfLeaveNoticeText.textContent =
-        `${leave}(4시간 인정) 적용 중 — 아래에 당일 실근무 시간을 함께 입력하면 자동 합산됩니다.`;
+        `${leave}(의무 -4시간) 적용 중 — 출근 후 최소 4시간 근로가 필요하며, 입력한 휴식·기타만 차감됩니다.`;
+    }
+    if (el.breakRuleHint) {
+      el.breakRuleHint.textContent = halfLeave
+        ? '반차일: 체류 시간 무관, 입력한 휴식·기타만 차감'
+        : '9h 미만 최소 30분 · 9h 이상 최소 60분 (휴식+기타 합산)';
     }
     el.workFormFields.classList.toggle('disabled-fields', fullLeave);
 
@@ -1341,25 +2049,66 @@
     renderWorkPreview();
   }
 
+  function getPendingMinutes(inputEl) {
+    const raw = inputEl.value.trim();
+    if (raw === '') return null;
+    const val = Math.floor(Number(raw));
+    if (!Number.isFinite(val) || val <= 0) return null;
+    return val;
+  }
+
+  function getPendingBreakEntry() {
+    const start = getTimeFieldValue(el.inputBreakStart);
+    const end = getTimeFieldValue(el.inputBreakEnd);
+    if (!start || !end) return null;
+    const res = computeBreakInterval(start, end, el.inputNextDay.checked);
+    if (!res.valid) return { invalid: true, reason: res.reason };
+    return { invalid: false, entry: { start, end, minutes: res.minutes } };
+  }
+
+  function buildDraftPreviewRecord() {
+    const rec = state.records[selectedDateKey] || {};
+    const pendingBreak = getPendingBreakEntry();
+    const pendingOther = getPendingMinutes(el.inputOtherMinutes);
+    const breaks = [...draftBreaks];
+    if (pendingBreak && !pendingBreak.invalid) {
+      breaks.push(pendingBreak.entry);
+    }
+    const others = pendingOther ? [...draftOthers, pendingOther] : [...draftOthers];
+
+    return {
+      clockIn: normalizeClockIn(getTimeFieldValue(el.inputClockIn)),
+      clockOut: getTimeFieldValue(el.inputClockOut),
+      nextDay: el.inputNextDay.checked,
+      breaks,
+      others,
+      pendingBreakStart: getTimeFieldValue(el.inputBreakStart) && !getTimeFieldValue(el.inputBreakEnd)
+        ? getTimeFieldValue(el.inputBreakStart)
+        : '',
+      leave: rec.leave || ''
+    };
+  }
+
   function renderEntryChips() {
-    const breakSum = sumNumbers(draftBreaks);
+    const pendingBreak = getPendingBreakEntry();
+    const pendingBreakMin = pendingBreak && !pendingBreak.invalid ? pendingBreak.entry.minutes : 0;
+    const breakSum = sumBreaks(draftBreaks) + pendingBreakMin;
     const otherSum = sumNumbers(draftOthers);
 
-    if (breakSum > 0 && breakSum < MIN_BREAK_MINUTES) {
-      el.breakSumLive.textContent = `합계 ${breakSum}분 (저장 시 30분 자동 변경)`;
-    } else {
-      el.breakSumLive.textContent = `합계 ${breakSum}분`;
-    }
+    el.breakSumLive.textContent = `합계 ${breakSum}분`;
     el.otherSumLive.textContent = `합계 ${otherSum}분`;
 
     el.breakEntryList.innerHTML = '';
-    draftBreaks.forEach((min, idx) => {
+    draftBreaks.forEach((entry, idx) => {
       const chip = document.createElement('span');
       chip.className = 'entry-chip';
-      chip.innerHTML = `<span>${min}분</span>`;
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = formatBreakEntryLabel(entry);
+      chip.appendChild(labelSpan);
+
       const rm = document.createElement('button');
       rm.type = 'button';
-      rm.setAttribute('aria-label', `휴식 ${min}분 삭제`);
+      rm.setAttribute('aria-label', `휴식 ${formatBreakEntryLabel(entry)} 삭제`);
       rm.textContent = '×';
       rm.addEventListener('click', () => {
         draftBreaks.splice(idx, 1);
@@ -1374,7 +2123,10 @@
     draftOthers.forEach((min, idx) => {
       const chip = document.createElement('span');
       chip.className = 'entry-chip other-chip';
-      chip.innerHTML = `<span>${min}분</span>`;
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = `${min}분`;
+      chip.appendChild(labelSpan);
+
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.setAttribute('aria-label', `기타 ${min}분 삭제`);
@@ -1389,31 +2141,28 @@
     });
   }
 
-  function getPendingMinutes(inputEl) {
-    const raw = inputEl.value.trim();
-    if (raw === '') return null;
-    const val = Math.floor(Number(raw));
-    if (!Number.isFinite(val) || val <= 0) return null;
-    return val;
-  }
-
   function renderWorkPreview() {
-    const rec = state.records[selectedDateKey] || {};
-    const pendingBreak = getPendingMinutes(el.inputBreakMinutes);
-    const pendingOther = getPendingMinutes(el.inputOtherMinutes);
-    const previewRecord = {
-      clockIn: el.inputClockIn.value,
-      clockOut: el.inputClockOut.value,
-      nextDay: el.inputNextDay.checked,
-      breaks: pendingBreak ? [...draftBreaks, pendingBreak] : [...draftBreaks],
-      others: pendingOther ? [...draftOthers, pendingOther] : [...draftOthers],
-      leave: rec.leave || ''
-    };
+    const pendingBreak = getPendingBreakEntry();
+    const pendingBreakMin = pendingBreak && !pendingBreak.invalid ? pendingBreak.entry.minutes : 0;
+    el.breakSumLive.textContent = `합계 ${sumBreaks(draftBreaks) + pendingBreakMin}분`;
 
+    el.workPreviewBox.classList.remove('is-warn');
+
+    if (pendingBreak && pendingBreak.invalid) {
+      el.workPreviewBox.classList.remove('hidden');
+      el.workPreviewBox.classList.add('is-warn');
+      el.workPreviewText.textContent = pendingBreak.reason === 'zero'
+        ? '⚠ 휴식 시작과 휴식 종료 시간이 같습니다.'
+        : '⚠ 휴식 종료 시간이 휴식 시작 시간보다 빠릅니다.';
+      return;
+    }
+
+    const previewRecord = buildDraftPreviewRecord();
     const calc = computeDayWork(previewRecord);
 
     if (calc.invalidTimeOrder) {
       el.workPreviewBox.classList.remove('hidden');
+      el.workPreviewBox.classList.add('is-warn');
       el.workPreviewText.textContent =
         '⚠ 퇴근 시간이 출근 시간보다 빠릅니다. 자정 이후 퇴근이면 "익일 퇴근"을 체크하세요.';
       return;
@@ -1421,19 +2170,31 @@
 
     if (previewRecord.clockIn && previewRecord.clockOut) {
       el.workPreviewBox.classList.remove('hidden');
-      const leavePart = calc.isHalfLeave
-        ? `${calc.leave} 4시간 + 실근무 ${formatHoursMinutes(calc.actualWorkMinutes)} = `
-        : '예상 실제 업무 시간: ';
-      const breakNote = calc.breakAutoAdjusted ? ' (휴식 30분 자동 적용)' : '';
+      if (calc.isHalfLeave) {
+        if (calc.isUnderHalfTarget) {
+          el.workPreviewBox.classList.add('is-warn');
+          el.workPreviewText.textContent =
+            `⚠ 근로 시간이 4시간 미만입니다! (현재 실근무: ${formatHoursMinutes(calc.actualWorkMinutes)}, 휴식+기타 ${calc.rawDeduction}분 차감)`;
+        } else {
+          el.workPreviewText.textContent =
+            `${calc.leave} 실근무 인정: ${formatHoursMinutes(calc.actualWorkMinutes)} (휴식+기타 ${calc.rawDeduction}분 차감 · 의무 -4시간 별도)`;
+        }
+        return;
+      }
+
+      const ruleNote = calc.deductionAutoAdjusted
+        ? ` (체류 ${calc.stayMinutes >= STAY_LONG_THRESHOLD_MINUTES ? '9h 이상' : '9h 미만'} → 공제 ${calc.minDeductionRule}분 일괄 적용)`
+        : ` (휴식+기타 ${calc.effectiveDeduction}분 차감)`;
       el.workPreviewText.textContent =
-        `${leavePart}${formatHoursMinutes(calc.totalMinutes)}${breakNote}`;
+        `예상 실제 업무 시간: ${formatHoursMinutes(calc.totalMinutes)}${ruleNote}`;
       return;
     }
 
     if (calc.inProgress && calc.expectedClockOut) {
       el.workPreviewBox.classList.remove('hidden');
+      const targetLabel = calc.isHalfLeave ? '4시간' : '8시간';
       el.workPreviewText.textContent =
-        `🏠 8시간 기준 예상 퇴근 시각: ${calc.expectedClockOut} (휴식 ${calc.effectiveBreak}분 + 기타 ${calc.otherSum}분 반영)`;
+        `🏠 ${targetLabel} 기준 예상 퇴근 시각: ${calc.expectedClockOut} (예상 공제 ${calc.expectedBreakNote}분 반영)`;
       return;
     }
 
@@ -1454,12 +2215,13 @@
     } else if (leave === '연차' || leave === '공가') {
       el.leaveHelpText.textContent =
         leave === '공가'
-          ? '공가 선택됨 — 하루 8시간 업무로 인정되며 연차에서는 차감되지 않습니다.'
-          : '연차 선택됨 — 하루 8시간 업무로 인정되며 연차 1일이 차감됩니다.';
+          ? '공가 선택됨 — 월 의무 근로 시간에서 8시간 차감되며 연차에서는 차감되지 않습니다.'
+          : '연차 선택됨 — 월 의무 근로 시간에서 8시간 차감되며 연차 1일이 차감됩니다.';
     } else if (leave === '오전 반차' || leave === '오후 반차') {
-      el.leaveHelpText.textContent = `${leave} 선택됨 — 4시간이 인정(연차 0.5일 차감)되며, '업무' 탭에서 실제 출·퇴근 시간을 추가 입력할 수 있습니다.`;
+      el.leaveHelpText.textContent =
+        `${leave} 선택됨 — 월 의무 근로 시간에서 4시간 차감(연차 0.5일)되며, '업무' 탭에서 실제 근무 시간(최소 4시간)을 입력하면 실근무 시간이 그대로 잔여 근로 시간에서 차감됩니다.`;
     } else {
-      el.leaveHelpText.textContent = '휴가를 선택하면 해당 날짜의 업무 시간에 자동 반영됩니다.';
+      el.leaveHelpText.textContent = '휴가를 선택하면 해당 날짜의 의무 근로 시간 및 연차 현황에 자동 반영됩니다.';
     }
   }
 
@@ -1469,7 +2231,7 @@
 
     // 1. 총 업무 수행 시간
     el.statTotalWork.textContent = formatHoursMinutesFull(stats.totalMinutes);
-    el.statWorkDaysSub.textContent = `기록 ${stats.workDays}일`;
+    el.statWorkDaysSub.textContent = `실근무 ${stats.workDays}일`;
 
     // 2. 일 평균 업무 시간
     el.statAvgWork.textContent = formatHoursMinutesFull(stats.avgMinutes);
@@ -1477,7 +2239,7 @@
     // 3. 잔여 근로 시간
     if (stats.remainingMinutes > 0) {
       el.statRemainingWork.textContent = formatHoursMinutesFull(stats.remainingMinutes);
-      el.statRemainingSub.textContent = `의무 ${stats.mandatoryHours}시간 기준`;
+      el.statRemainingSub.textContent = `유효 의무 ${stats.mandatoryHours}시간 기준`;
     } else if (stats.remainingMinutes === 0) {
       el.statRemainingWork.textContent = '0시간 0분';
       el.statRemainingSub.textContent = '의무 근로 시간 달성!';
@@ -1486,7 +2248,7 @@
       el.statRemainingSub.textContent = `${formatHoursMinutes(Math.abs(stats.remainingMinutes))} 초과 달성`;
     }
 
-    // 4. 8시간 기준 누적 초과/부족 (>0 그린, ===0 블루, <0 레드)
+    // 4. 8시간 기준 누적 (반차는 4시간 기준)
     el.statOverUnder.textContent = formatSignedMinutes(stats.overUnderMinutes);
     el.statDeltaCard.classList.toggle('is-positive', stats.overUnderMinutes > 0);
     el.statDeltaCard.classList.toggle('is-zero', stats.overUnderMinutes === 0);
@@ -1496,10 +2258,10 @@
     } else if (stats.overUnderMinutes < 0) {
       el.statOverUnderSub.textContent = '기준 대비 부족 시간';
     } else {
-      el.statOverUnderSub.textContent = '일 8시간 기준 일치';
+      el.statOverUnderSub.textContent = '일 기준 시간 일치';
     }
 
-    // 4-B. 연간 연차 현황 (3월~2월 / 1월~12월 선택 가능, 공가·특별 제외, 반차 0.5)
+    // 4-B. 연간 연차 현황 (총 연차 · 사용 연차 직접 입력 + 자동 연동)
     const leaveStats = computeAnnualLeaveStats(viewYear, viewMonthIndex);
     if (el.annualLeaveYearBadge) {
       el.annualLeaveYearBadge.textContent = `${leaveStats.periodLabel} · 공가·특별 제외`;
@@ -1512,8 +2274,8 @@
     if (el.totalAnnualLeaveInput && document.activeElement !== el.totalAnnualLeaveInput) {
       el.totalAnnualLeaveInput.value = leaveStats.totalDays;
     }
-    if (el.statUsedLeave) {
-      el.statUsedLeave.textContent = formatLeaveDays(leaveStats.usedDays);
+    if (el.usedAnnualLeaveInput && document.activeElement !== el.usedAnnualLeaveInput) {
+      el.usedAnnualLeaveInput.value = leaveStats.usedDays;
     }
     if (el.statRemainingLeave) {
       el.statRemainingLeave.textContent = formatLeaveDays(leaveStats.remainingDays);
@@ -1522,6 +2284,15 @@
       el.statRemainingLeaveBox.classList.toggle('is-leave-ok', leaveStats.remainingDays > 0);
       el.statRemainingLeaveBox.classList.toggle('is-leave-zero', leaveStats.remainingDays === 0);
       el.statRemainingLeaveBox.classList.toggle('is-leave-over', leaveStats.remainingDays < 0);
+    }
+    if (el.usedLeaveOffsetRow && el.usedLeaveOffsetText) {
+      const hasOffset = leaveStats.manualOffset !== 0;
+      el.usedLeaveOffsetRow.classList.toggle('hidden', !hasOffset);
+      if (hasOffset) {
+        const sign = leaveStats.manualOffset > 0 ? '+' : '';
+        el.usedLeaveOffsetText.textContent =
+          `기사용 보정 ${sign}${leaveStats.manualOffset}일 · 캘린더 ${leaveStats.calendarUsedDays}일`;
+      }
     }
 
     // 5. Daily detail ("오늘 업무 시간" or selected date)
@@ -1545,13 +2316,12 @@
       el.dailyLeaveTag.classList.add('hidden');
     }
 
-    // Highlight "오늘 업무 시간" in red when completed work is under 8 hours
-    const isUnderEightHours =
+    const isUnderTarget =
       calc.hasCompletedWork &&
       !calc.isFullLeave &&
-      calc.totalMinutes < STANDARD_DAY_MINUTES;
+      calc.totalMinutes < calc.targetMinutes;
     if (el.todayHighlightCard) {
-      el.todayHighlightCard.classList.toggle('is-under-8h', isUnderEightHours);
+      el.todayHighlightCard.classList.toggle('is-under-8h', isUnderTarget);
     }
 
     if (calc.isSpecialLeave) {
@@ -1559,62 +2329,79 @@
       el.statExpectedOut.textContent = '연차 · 의무 근로 시간 미포함';
       el.statExpectedOut.classList.remove('hidden');
     } else if (calc.isFullLeave) {
-      el.statTodayWork.textContent = '8시간 (휴가 인정)';
-      el.statExpectedOut.classList.add('hidden');
+      el.statTodayWork.textContent = `${calc.leave} (의무 -8시간)`;
+      el.statExpectedOut.textContent = '월 의무 근로 시간에서 8시간 차감됨';
+      el.statExpectedOut.classList.remove('hidden');
     } else if (calc.hasCompletedWork) {
-      if (calc.isHalfLeave && calc.actualWorkMinutes > 0) {
-        el.statTodayWork.textContent = formatHoursMinutes(calc.totalMinutes);
-        el.statExpectedOut.textContent = `${calc.leave} 4시간 + 실근무 ${formatHoursMinutes(calc.actualWorkMinutes)}`;
+      el.statTodayWork.textContent = formatHoursMinutes(calc.totalMinutes);
+      if (calc.isHalfLeave) {
+        const warnPrefix = calc.isUnderHalfTarget ? '⚠️ 4시간 미만 · ' : '';
+        el.statExpectedOut.textContent = `${warnPrefix}${calc.leave} (의무 -4시간) · 실근무 인정`;
         el.statExpectedOut.classList.remove('hidden');
-      } else if (calc.isHalfLeave && calc.inProgress && calc.expectedClockOut) {
-        el.statTodayWork.textContent = '4시간 + 근무 중';
-        el.statExpectedOut.textContent = `🏠 8시간 기준 예상 퇴근: ${calc.expectedClockOut}`;
-        el.statExpectedOut.classList.remove('hidden');
-      } else if (calc.isHalfLeave) {
-        el.statTodayWork.textContent = '4시간 (반차 인정)';
-        el.statExpectedOut.classList.add('hidden');
       } else {
-        el.statTodayWork.textContent = formatHoursMinutes(calc.totalMinutes);
         el.statExpectedOut.classList.add('hidden');
       }
     } else if (calc.inProgress) {
-      el.statTodayWork.textContent = '근무 중';
+      el.statTodayWork.textContent = calc.isHalfLeave ? '반차 · 근무 중' : '근무 중';
       if (calc.expectedClockOut) {
-        el.statExpectedOut.textContent = `🏠 8시간 기준 예상 퇴근: ${calc.expectedClockOut}`;
+        const targetLabel = calc.isHalfLeave ? '4시간' : '8시간';
+        el.statExpectedOut.textContent = `🏠 ${targetLabel} 기준 예상 퇴근: ${calc.expectedClockOut}`;
         el.statExpectedOut.classList.remove('hidden');
       } else {
         el.statExpectedOut.classList.add('hidden');
       }
+    } else if (calc.isHalfLeave) {
+      el.statTodayWork.textContent = `${calc.leave} (의무 -4시간)`;
+      el.statExpectedOut.textContent = '출·퇴근 입력 시 실근무 시간이 추가 차감됩니다';
+      el.statExpectedOut.classList.remove('hidden');
     } else {
       el.statTodayWork.textContent = '미입력';
       el.statExpectedOut.classList.add('hidden');
     }
 
     // 4 Daily Fields: 출근, 휴식, 퇴근, 기타
-    el.infoClockIn.textContent = record && record.clockIn ? record.clockIn : '--:--';
+    const displayClockIn = record && record.clockIn ? normalizeClockIn(record.clockIn) : '';
+    el.infoClockIn.textContent = displayClockIn || '--:--';
     el.infoClockOut.textContent =
       record && record.clockOut
         ? (record.nextDay ? `익일 ${record.clockOut}` : record.clockOut)
         : '--:--';
 
-    // 휴식 display (always summed; if auto-adjusted to 30m, shows 30분)
-    if (calc.effectiveBreak > 0) {
+    // 휴식 display
+    if (calc.hasCompletedWork && !calc.isHalfLeave) {
       el.infoBreak.textContent = formatHoursMinutes(calc.effectiveBreak);
-      if (record && Array.isArray(record.breaks) && record.breaks.length > 1) {
-        el.infoBreakSub.textContent = `합산 (${record.breaks.join('+')})`;
-      } else if (calc.breakAutoAdjusted) {
-        el.infoBreakSub.textContent = '30분 미만 자동 변경';
-      } else if (calc.effectiveBreak > MIN_BREAK_MINUTES) {
-        el.infoBreakSub.textContent = '30분 초과 합산';
+      if (calc.deductionAutoAdjusted) {
+        el.infoBreakSub.textContent = `최소 ${calc.minDeductionRule}분 기준 자동 적용`;
+      } else if (record && Array.isArray(record.breaks) && record.breaks.length > 0) {
+        const first = record.breaks[0];
+        if (record.breaks.length === 1 && first && typeof first === 'object' && first.start && first.end) {
+          el.infoBreakSub.textContent = `${first.start}~${first.end}`;
+        } else if (record.breaks.length > 1) {
+          el.infoBreakSub.textContent = `${record.breaks.length}건 합산 (${calc.rawBreakSum}분)`;
+        } else {
+          el.infoBreakSub.textContent = calc.deductionExceeded ? `${calc.minDeductionRule}분 초과 합산` : '';
+        }
       } else {
         el.infoBreakSub.textContent = '';
       }
+    } else if (calc.rawBreakSum > 0) {
+      el.infoBreak.textContent = formatHoursMinutes(calc.rawBreakSum);
+      if (record && Array.isArray(record.breaks) && record.breaks.length === 1 && typeof record.breaks[0] === 'object') {
+        el.infoBreakSub.textContent = `${record.breaks[0].start}~${record.breaks[0].end}`;
+      } else if (record && Array.isArray(record.breaks) && record.breaks.length > 1) {
+        el.infoBreakSub.textContent = `${record.breaks.length}건 합산`;
+      } else {
+        el.infoBreakSub.textContent = '';
+      }
+    } else if (record && record.pendingBreakStart) {
+      el.infoBreak.textContent = '휴식 중';
+      el.infoBreakSub.textContent = `${record.pendingBreakStart}~`;
     } else {
       el.infoBreak.textContent = '0분';
       el.infoBreakSub.textContent = '';
     }
 
-    // 기타 display (always summed)
+    // 기타 display
     if (calc.otherSum > 0) {
       el.infoOther.textContent = formatHoursMinutes(calc.otherSum);
       if (record && Array.isArray(record.others) && record.others.length > 1) {
@@ -1652,21 +2439,31 @@
     renderInfoCard();
   }
 
-  function addBreakEntry(minutes) {
-    const val = Math.floor(Number(minutes));
-    if (!Number.isFinite(val) || val <= 0) {
-      showToast('1분 이상의 숫자를 입력해 주세요.', 'warn');
+  function addBreakIntervalEntry() {
+    const start = getTimeFieldValue(el.inputBreakStart);
+    const end = getTimeFieldValue(el.inputBreakEnd);
+    if (!start || !end) {
+      showToast('휴식 시작과 휴식 종료 시간을 모두 입력해 주세요.', 'warn');
       return;
     }
-    draftBreaks.push(val);
-    el.inputBreakMinutes.value = '';
+    const res = computeBreakInterval(start, end, el.inputNextDay.checked);
+    if (!res.valid) {
+      showToast(
+        res.reason === 'zero'
+          ? '휴식 시작과 종료 시간이 같습니다.'
+          : '휴식 종료 시간이 시작 시간보다 빠릅니다.',
+        'warn',
+        2200
+      );
+      return;
+    }
+
+    draftBreaks.push({ start, end, minutes: res.minutes });
+    setTimeFieldValue(el.inputBreakStart, '');
+    setTimeFieldValue(el.inputBreakEnd, '');
     renderEntryChips();
     renderWorkPreview();
-
-    const totalBreak = sumNumbers(draftBreaks);
-    if (totalBreak > MIN_BREAK_MINUTES) {
-      showToast('오늘의 휴식 시간이 30분보다 초과됐어요.', 'warn', 2000);
-    }
+    showToast(`휴식 구간 ${start}~${end} (${res.minutes}분) 추가됨`);
   }
 
   function addOtherEntry(minutes) {
@@ -1684,26 +2481,49 @@
   function handleSaveWork() {
     if (!selectedDateKey) return;
 
-    // Commit any pending typed number in break/other inputs
-    const pendingBreak = getPendingMinutes(el.inputBreakMinutes);
-    if (pendingBreak !== null) {
-      draftBreaks.push(pendingBreak);
-      el.inputBreakMinutes.value = '';
+    const startVal = getTimeFieldValue(el.inputBreakStart);
+    const endVal = getTimeFieldValue(el.inputBreakEnd);
+    let pendingBreakStart = '';
+
+    if (startVal && endVal) {
+      const res = computeBreakInterval(startVal, endVal, el.inputNextDay.checked);
+      if (!res.valid) {
+        showToast(
+          res.reason === 'zero'
+            ? '휴식 시작과 종료 시간이 같습니다.'
+            : '휴식 종료 시간이 시작 시간보다 빠릅니다.',
+          'warn',
+          2400
+        );
+        return;
+      }
+      draftBreaks.push({ start: startVal, end: endVal, minutes: res.minutes });
+      setTimeFieldValue(el.inputBreakStart, '');
+      setTimeFieldValue(el.inputBreakEnd, '');
+    } else if (!startVal && endVal) {
+      showToast('휴식 시작 시간을 함께 입력해 주세요.', 'warn', 2200);
+      return;
+    } else if (startVal && !endVal) {
+      pendingBreakStart = startVal;
     }
+
     const pendingOther = getPendingMinutes(el.inputOtherMinutes);
     if (pendingOther !== null) {
       draftOthers.push(pendingOther);
       el.inputOtherMinutes.value = '';
     }
 
-    const clockIn = el.inputClockIn.value;
-    const clockOut = el.inputClockOut.value;
+    const rawClockIn = getTimeFieldValue(el.inputClockIn);
+    const clockIn = normalizeClockIn(rawClockIn);
+    if (rawClockIn && rawClockIn !== clockIn) {
+      setTimeFieldValue(el.inputClockIn, clockIn);
+    }
+    const clockOut = getTimeFieldValue(el.inputClockOut);
     const nextDay = el.inputNextDay.checked;
 
     const existing = state.records[selectedDateKey] || {};
     const leave = existing.leave || '';
 
-    // Validate time order
     const inMin = parseTimeToMinutes(clockIn);
     const outMin = parseTimeToMinutes(clockOut);
     if (inMin !== null && outMin !== null && !nextDay && outMin < inMin) {
@@ -1711,20 +2531,9 @@
       return;
     }
 
-    // Apply 30-minute break rule on save
-    let finalBreaks = [...draftBreaks];
-    const rawBreakSum = sumNumbers(finalBreaks);
-    const hasWorkTime = Boolean(clockIn || clockOut);
+    const finalBreaks = JSON.parse(JSON.stringify(draftBreaks));
 
-    if (rawBreakSum > MIN_BREAK_MINUTES) {
-      showToast('오늘의 휴식 시간이 30분보다 초과됐어요.', 'warn', 2000);
-    } else if ((hasWorkTime || rawBreakSum > 0) && rawBreakSum < MIN_BREAK_MINUTES) {
-      finalBreaks = [MIN_BREAK_MINUTES];
-      draftBreaks = [MIN_BREAK_MINUTES];
-    }
-
-    // Clean empty record
-    if (!clockIn && !clockOut && finalBreaks.length === 0 && draftOthers.length === 0 && !leave) {
+    if (!clockIn && !clockOut && finalBreaks.length === 0 && draftOthers.length === 0 && !pendingBreakStart && !leave) {
       delete state.records[selectedDateKey];
       saveState();
       renderAll();
@@ -1738,6 +2547,7 @@
       nextDay,
       breaks: finalBreaks,
       others: [...draftOthers],
+      pendingBreakStart,
       leave
     };
 
@@ -1747,9 +2557,13 @@
     saveState();
     renderAll();
 
-    if (calc.negativeClamped) {
+    if (calc.isHalfLeave && calc.hasCompletedWork && calc.isUnderHalfTarget) {
+      showHalfLeaveUnder4hAlert(calc.actualWorkMinutes);
+    } else if (calc.negativeClamped) {
       showToast('휴식·기타 시간이 체류 시간을 초과하여 0분으로 저장되었습니다.', 'warn', 2500);
-    } else if (rawBreakSum <= MIN_BREAK_MINUTES) {
+    } else if (calc.deductionExceeded) {
+      showToast(`휴식+기타 합계가 ${calc.minDeductionRule}분을 초과하여 ${calc.effectiveDeduction}분이 차감되었습니다.`, 'warn', 2400);
+    } else {
       showToast('업무 시간이 저장되었습니다.');
     }
   }
@@ -1765,6 +2579,7 @@
       nextDay: false,
       breaks: [],
       others: [],
+      pendingBreakStart: '',
       leave: ''
     };
 
@@ -1775,12 +2590,19 @@
         nextDay: false,
         breaks: [],
         others: [],
+        pendingBreakStart: '',
         leave
       };
       loadDraftFromRecord(selectedDateKey);
     } else if (leave === '') {
       existing.leave = '';
-      if (!existing.clockIn && !existing.clockOut && existing.breaks.length === 0 && existing.others.length === 0) {
+      if (
+        !existing.clockIn &&
+        !existing.clockOut &&
+        (!existing.breaks || existing.breaks.length === 0) &&
+        (!existing.others || existing.others.length === 0) &&
+        !existing.pendingBreakStart
+      ) {
         delete state.records[selectedDateKey];
       } else {
         state.records[selectedDateKey] = existing;
@@ -1828,11 +2650,23 @@
     const prefix = `${viewYear}-${pad2(viewMonthIndex + 1)}-`;
     const daysInMonth = new Date(viewYear, viewMonthIndex + 1, 0).getDate();
     const workerLabel = state.workerName ? `${state.workerName} 프로` : '미입력';
+    const mandatoryInfo = getEffectiveMandatoryInfo(viewYear, viewMonthIndex);
 
     const rows = [
-      ['Worker', workerLabel, '조회 월', `${viewYear}-${pad2(viewMonthIndex + 1)}`, '의무 근로 시간(h)', getMandatoryHours(viewYear, viewMonthIndex)],
+      [
+        'Worker',
+        workerLabel,
+        '조회 월',
+        `${viewYear}-${pad2(viewMonthIndex + 1)}`,
+        '유효 의무 근로 시간(h)',
+        mandatoryInfo.effectiveHours,
+        '기본 의무(h)',
+        mandatoryInfo.baseHours,
+        '휴가 차감(h)',
+        mandatoryInfo.leaveDeductionHours
+      ],
       [],
-      ['날짜', '요일', '휴가', '출근', '퇴근', '휴식(분)', '기타(분)', '총 업무 시간(분)', '총 업무 시간']
+      ['날짜', '요일', '휴가', '출근', '퇴근', '휴식 내역', '적용 공제(분)', '기타(분)', '실제 업무 시간(분)', '실제 업무 시간']
     ];
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -1841,13 +2675,17 @@
       if (!rec) continue;
       const calc = computeDayWork(rec);
       const dow = WEEKDAYS_KO[new Date(viewYear, viewMonthIndex, d).getDay()];
+      const breakDetails = Array.isArray(rec.breaks)
+        ? rec.breaks.map(formatBreakEntryLabel).join(' / ')
+        : '';
       rows.push([
         key,
         dow,
         rec.leave || '',
-        rec.clockIn || '',
+        rec.clockIn ? normalizeClockIn(rec.clockIn) : '',
         rec.clockOut ? (rec.nextDay ? `익일 ${rec.clockOut}` : rec.clockOut) : '',
-        calc.effectiveBreak,
+        breakDetails,
+        calc.effectiveDeduction,
         calc.otherSum,
         calc.totalMinutes,
         formatHoursMinutes(calc.totalMinutes)
@@ -1870,14 +2708,14 @@
     const payload = JSON.stringify(
       {
         app: "Let's go Home",
-        version: '2.00',
+        version: APP_VERSION,
         exportedAt: nowIso,
         data: state
       },
       null,
       2
     );
-    downloadFile(payload, `LetsGoHome_backup_${today.key}.json`, 'application/json;charset=utf-8;');
+    downloadFile(payload, `LetsGoHome_v${APP_VERSION}_backup_${today.key}.json`, 'application/json;charset=utf-8;');
     if (!silentToast) {
       showToast('전체 데이터 JSON 백업이 완료되었습니다.');
     }
@@ -1908,23 +2746,38 @@
         if (!imported || typeof imported.records !== 'object') {
           throw new Error('Invalid backup structure');
         }
+        const records = JSON.parse(JSON.stringify(imported.records));
+        migrateRecordsClockIn(records);
+
         state = {
           workerName: typeof imported.workerName === 'string' ? imported.workerName : '',
           theme: imported.theme && THEME_META[imported.theme] ? imported.theme : (state.theme || 'navy'),
           leaveCycleMode: imported.leaveCycleMode === 'jan-dec' ? 'jan-dec' : (state.leaveCycleMode || 'mar-feb'),
+          updatedAt: new Date().toISOString(),
+          lastCloudSyncAt: state.lastCloudSyncAt,
+          pendingCloudUpload: Boolean(cloudState.user),
           lastBackupAt: typeof imported.lastBackupAt === 'string' ? imported.lastBackupAt : new Date().toISOString(),
           backupSnoozeUntil: null,
           dirtySinceBackup: 0,
           mandatoryHoursByMonth:
             imported.mandatoryHoursByMonth && typeof imported.mandatoryHoursByMonth === 'object'
-              ? imported.mandatoryHoursByMonth
+              ? { ...imported.mandatoryHoursByMonth }
+              : {},
+          mandatoryManualByMonth:
+            imported.mandatoryManualByMonth && typeof imported.mandatoryManualByMonth === 'object'
+              ? { ...imported.mandatoryManualByMonth }
               : {},
           totalAnnualLeaveByYear:
             imported.totalAnnualLeaveByYear && typeof imported.totalAnnualLeaveByYear === 'object'
-              ? imported.totalAnnualLeaveByYear
+              ? { ...imported.totalAnnualLeaveByYear }
               : {},
-          records: imported.records
+          usedLeaveOffsetByCycle:
+            imported.usedLeaveOffsetByCycle && typeof imported.usedLeaveOffsetByCycle === 'object'
+              ? { ...imported.usedLeaveOffsetByCycle }
+              : {},
+          records
         };
+        ensureMonthAutoMandatorySeeded(today.year, today.monthIndex, false);
         saveState();
         applyTheme(state.theme, false);
         if (selectedDateKey) loadDraftFromRecord(selectedDateKey);
@@ -1932,7 +2785,7 @@
         closeModal('settingsModal');
         showToast('백업 데이터가 복원되었습니다.');
       } catch (err) {
-        showToast('올바른 Let\'s go Home 백업 파일이 아닙니다.', 'warn', 2500);
+        showToast("올바른 Let's go Home 백업 파일이 아닙니다.", 'warn', 2500);
       }
     };
     reader.readAsText(file);
@@ -1959,22 +2812,42 @@
       saveState();
     });
 
-    // Mandatory hours editable input (per month)
+    // Mandatory hours editable input (stores base = entered + current month's leave deductions)
     el.mandatoryHoursInput.addEventListener('input', (e) => {
-      const val = Number(e.target.value);
-      if (Number.isFinite(val) && val > 0) {
+      const raw = e.target.value.trim();
+      if (raw === '') return;
+      const val = Number(raw);
+      if (Number.isFinite(val) && val >= 0) {
         const mk = toMonthKey(viewYear, viewMonthIndex);
-        state.mandatoryHoursByMonth[mk] = Math.round(val);
+        const leaveDeductHours = getMonthLeaveDeductionMinutes(viewYear, viewMonthIndex) / 60;
+        const newBase = Math.max(1, Math.round(val + leaveDeductHours));
+        state.mandatoryHoursByMonth[mk] = newBase;
+        state.mandatoryManualByMonth[mk] = true;
         saveState();
+        renderProfileBar();
         renderInfoCard();
       }
     });
 
     el.mandatoryHoursInput.addEventListener('blur', () => {
-      el.mandatoryHoursInput.value = getMandatoryHours(viewYear, viewMonthIndex);
+      renderProfileBar();
     });
 
-    // Total annual leave editable input (per 3월~익년 2월 leave cycle)
+    if (el.btnResetAutoMandatory) {
+      el.btnResetAutoMandatory.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const mk = toMonthKey(viewYear, viewMonthIndex);
+        delete state.mandatoryManualByMonth[mk];
+        const autoHours = ensureMonthAutoMandatorySeeded(viewYear, viewMonthIndex, false);
+        saveState();
+        renderProfileBar();
+        renderInfoCard();
+        showToast(`자동 계산 의무 근로 시간(${autoHours}시간)으로 복원되었습니다.`);
+      });
+    }
+
+    // Total annual leave editable input
     el.totalAnnualLeaveInput.addEventListener('input', (e) => {
       const raw = e.target.value.trim();
       if (raw === '') return;
@@ -1991,6 +2864,43 @@
       const cycleYear = getLeaveCycleStartYear(viewYear, viewMonthIndex);
       el.totalAnnualLeaveInput.value = getTotalAnnualLeave(cycleYear);
     });
+
+    // Used annual leave editable input (v2.50: stores offset so future calendar leaves still auto-sync!)
+    el.usedAnnualLeaveInput.addEventListener('input', (e) => {
+      const raw = e.target.value.trim();
+      if (raw === '') return;
+      const val = Number(raw);
+      if (Number.isFinite(val) && val >= 0) {
+        const stats = computeAnnualLeaveStats(viewYear, viewMonthIndex);
+        const cleanVal = Math.round(val * 10) / 10;
+        const newOffset = Math.round((cleanVal - stats.calendarUsedDays) * 10) / 10;
+        if (!state.usedLeaveOffsetByCycle) state.usedLeaveOffsetByCycle = {};
+        if (newOffset === 0) {
+          delete state.usedLeaveOffsetByCycle[stats.cycleKey];
+        } else {
+          state.usedLeaveOffsetByCycle[stats.cycleKey] = newOffset;
+        }
+        saveState();
+        renderInfoCard();
+      }
+    });
+
+    el.usedAnnualLeaveInput.addEventListener('blur', () => {
+      const stats = computeAnnualLeaveStats(viewYear, viewMonthIndex);
+      el.usedAnnualLeaveInput.value = stats.usedDays;
+    });
+
+    if (el.btnResetUsedLeaveOffset) {
+      el.btnResetUsedLeaveOffset.addEventListener('click', () => {
+        const stats = computeAnnualLeaveStats(viewYear, viewMonthIndex);
+        if (state.usedLeaveOffsetByCycle) {
+          delete state.usedLeaveOffsetByCycle[stats.cycleKey];
+        }
+        saveState();
+        renderInfoCard();
+        showToast('사용 연차 보정이 초기화되었습니다.');
+      });
+    }
 
     // Annual leave cycle mode toggle (3월~2월 vs 1월~12월)
     document.querySelectorAll('.leave-cycle-btn').forEach((btn) => {
@@ -2032,22 +2942,17 @@
     });
 
     const jumpToTodayMonth = () => {
+      today = getTodayDate();
       viewYear = today.year;
       viewMonthIndex = today.monthIndex;
       selectedDateKey = null;
       activeColumn = null;
+      ensureMonthAutoMandatorySeeded(today.year, today.monthIndex, true);
       renderAll();
     };
     el.btnGoToday.addEventListener('click', jumpToTodayMonth);
     el.btnCurrentMonthLabel.addEventListener('click', jumpToTodayMonth);
-
-    el.btnJumpToTodayInfo.addEventListener('click', () => {
-      viewYear = today.year;
-      viewMonthIndex = today.monthIndex;
-      selectedDateKey = null;
-      activeColumn = null;
-      renderAll();
-    });
+    el.btnJumpToTodayInfo.addEventListener('click', jumpToTodayMonth);
 
     // Date Action Panel close & mode columns
     el.btnCloseDatePanel.addEventListener('click', () => {
@@ -2071,44 +2976,159 @@
       renderDateActionPanel();
     });
 
-    // Quick "현재" time buttons
+    // Enlarged "현재" buttons (출근, 퇴근, 휴식 시작, 휴식 종료)
     document.querySelectorAll('.mini-now-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = document.getElementById(btn.dataset.target);
         if (!target) return;
         const now = new Date();
-        target.value = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-        renderWorkPreview();
+        const nowHHMM = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+        applyTimeValueToField(target, nowHHMM);
       });
     });
 
-    // Live preview updates on time inputs
-    [el.inputClockIn, el.inputClockOut, el.inputNextDay, el.inputBreakMinutes, el.inputOtherMinutes].forEach(
-      (input) => {
-        input.addEventListener('input', renderWorkPreview);
-        input.addEventListener('change', renderWorkPreview);
-      }
-    );
-
-    // CRITICAL REQUIREMENT: Touch/Focus on 휴식 field -> 2s toast
+    // All Time Picker Triggers -> Open Intelligent Centered Time Modal
     const triggerBreakTouchNotice = () => {
       const now = Date.now();
-      if (now - lastBreakFocusToastAt < 1800) return;
+      if (now - lastBreakFocusToastAt < 2200) return;
       lastBreakFocusToastAt = now;
-      showToast('30분 미만으로 입력 시 30분으로 자동 변경됩니다.', 'info', 2000);
+      const rec = state.records[selectedDateKey] || {};
+      if (isHalfDayLeave(rec.leave || '')) {
+        showToast('반차일은 입력한 휴식·기타 시간만 차감됩니다.', 'info', 2000);
+      } else {
+        showToast('9h 미만 최소 30분, 9h 이상 최소 60분 휴식이 적용됩니다.', 'info', 2000);
+      }
     };
-    el.inputBreakMinutes.addEventListener('focus', triggerBreakTouchNotice);
-    el.inputBreakMinutes.addEventListener('click', triggerBreakTouchNotice);
 
-    // Add break / other entries
-    el.btnAddBreak.addEventListener('click', () => addBreakEntry(el.inputBreakMinutes.value));
-    el.inputBreakMinutes.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        addBreakEntry(el.inputBreakMinutes.value);
+    [el.inputClockIn, el.inputClockOut, el.inputBreakStart, el.inputBreakEnd].forEach((trigger) => {
+      if (!trigger) return;
+      trigger.addEventListener('click', () => {
+        if (trigger === el.inputBreakStart || trigger === el.inputBreakEnd) {
+          triggerBreakTouchNotice();
+        }
+        openTimePickerModal(trigger);
+      });
+    });
+
+    // Central Time Picker Modal Events
+    el.btnTpAm.addEventListener('click', () => {
+      commitTimePickerTypedInputs();
+      timePickerState.period = 'AM';
+      renderTimePickerModal();
+    });
+
+    el.btnTpPm.addEventListener('click', () => {
+      commitTimePickerTypedInputs();
+      timePickerState.period = 'PM';
+      renderTimePickerModal();
+    });
+
+    document.querySelectorAll('[data-tp-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        commitTimePickerTypedInputs();
+        const kind = btn.dataset.tpStep;
+        const delta = Number(btn.dataset.delta);
+        if (kind === 'hour') {
+          let nextH = timePickerState.hour12 + delta;
+          if (nextH > 12) nextH = 1;
+          if (nextH < 1) nextH = 12;
+          timePickerState.hour12 = nextH;
+          el.tpHourInput.value = pad2(timePickerState.hour12);
+        } else {
+          let nextM = timePickerState.minute + delta;
+          if (nextM > 59) nextM = 0;
+          if (nextM < 0) nextM = 59;
+          timePickerState.minute = nextM;
+          el.tpMinuteInput.value = pad2(timePickerState.minute);
+        }
+        renderTimePickerModal();
+      });
+    });
+
+    el.tpHourInput.addEventListener('input', () => {
+      const raw = el.tpHourInput.value.trim();
+      if (raw === '') return;
+      const h = Math.floor(Number(raw));
+      if (!Number.isFinite(h)) return;
+      if (h === 0) {
+        timePickerState.period = 'AM';
+        timePickerState.hour12 = 12;
+      } else if (h >= 13 && h <= 23) {
+        timePickerState.period = 'PM';
+        timePickerState.hour12 = h - 12;
+      } else if (h >= 1 && h <= 12) {
+        timePickerState.hour12 = h;
+      }
+      renderTimePickerModal();
+    });
+
+    el.tpHourInput.addEventListener('blur', () => {
+      commitTimePickerTypedInputs();
+      el.tpHourInput.value = pad2(timePickerState.hour12);
+      renderTimePickerModal();
+    });
+
+    el.tpMinuteInput.addEventListener('input', () => {
+      const raw = el.tpMinuteInput.value.trim();
+      if (raw === '') return;
+      const m = Math.floor(Number(raw));
+      if (Number.isFinite(m) && m >= 0 && m <= 59) {
+        timePickerState.minute = m;
+        renderTimePickerModal();
       }
     });
 
+    el.tpMinuteInput.addEventListener('blur', () => {
+      commitTimePickerTypedInputs();
+      el.tpMinuteInput.value = pad2(timePickerState.minute);
+      renderTimePickerModal();
+    });
+
+    document.querySelectorAll('.tp-quick-min').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        commitTimePickerTypedInputs();
+        timePickerState.minute = Number(btn.dataset.min) || 0;
+        el.tpMinuteInput.value = pad2(timePickerState.minute);
+        renderTimePickerModal();
+      });
+    });
+
+    el.btnTpNow.addEventListener('click', () => {
+      const now = new Date();
+      setTimePickerFromHHMM(`${pad2(now.getHours())}:${pad2(now.getMinutes())}`);
+      el.tpHourInput.value = pad2(timePickerState.hour12);
+      el.tpMinuteInput.value = pad2(timePickerState.minute);
+      renderTimePickerModal();
+    });
+
+    el.btnTpClear.addEventListener('click', () => {
+      if (timePickerState.targetEl) {
+        applyTimeValueToField(timePickerState.targetEl, '', { skipHalfAlert: true });
+      }
+      closeModal('timePickerModal');
+    });
+
+    const closeTimeModal = () => closeModal('timePickerModal');
+    el.btnTpCancel.addEventListener('click', closeTimeModal);
+    el.btnCloseTimeModal.addEventListener('click', closeTimeModal);
+
+    el.btnTpSave.addEventListener('click', () => {
+      commitTimePickerTypedInputs();
+      const hhmm = getTimePickerHHMM();
+      closeModal('timePickerModal');
+      if (timePickerState.targetEl) {
+        applyTimeValueToField(timePickerState.targetEl, hhmm);
+      }
+    });
+
+    // Next-day toggle & Other minutes live preview
+    [el.inputNextDay, el.inputOtherMinutes].forEach((input) => {
+      input.addEventListener('input', renderWorkPreview);
+      input.addEventListener('change', renderWorkPreview);
+    });
+
+    // Add break interval / other entries
+    el.btnAddBreak.addEventListener('click', addBreakIntervalEntry);
     el.btnAddOther.addEventListener('click', () => addOtherEntry(el.inputOtherMinutes.value));
     el.inputOtherMinutes.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -2117,15 +3137,10 @@
       }
     });
 
-    // Quick minute chips
     document.querySelectorAll('.quick-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         const min = Number(chip.dataset.min);
-        if (chip.dataset.kind === 'break') {
-          addBreakEntry(min);
-        } else {
-          addOtherEntry(min);
-        }
+        addOtherEntry(min);
       });
     });
 
@@ -2157,7 +3172,6 @@
     // Theme Picker Modal
     el.btnOpenTheme.addEventListener('click', () => openModal('themeModal'));
 
-    // Refresh App button (checks Service Worker update then reloads)
     el.btnRefreshApp.addEventListener('click', async () => {
       el.btnRefreshApp.classList.add('is-spinning');
       try {
@@ -2171,12 +3185,10 @@
       window.location.reload();
     });
 
-    // Floating "맨위로" Button
     el.btnScrollTop.addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
-    // Bottom "종료" Button (Avoids destructive window.close blank screen on mobile/PWA)
     el.btnExitApp.addEventListener('click', () => openModal('exitModal'));
     el.btnConfirmExit.addEventListener('click', () => {
       saveState();
@@ -2186,7 +3198,7 @@
         try {
           window.close();
         } catch (err) {
-          // Exited overlay already shown cleanly
+          // Exited overlay already shown
         }
       }
     });
@@ -2199,6 +3211,7 @@
     };
     window.addEventListener('scroll', syncScrollTopState, { passive: true });
     syncScrollTopState();
+
     document.querySelectorAll('.theme-option-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const chosen = btn.dataset.themeId;
@@ -2220,7 +3233,6 @@
       });
     }
 
-    // v2.00 Cloud Modal & Google Login Events
     if (el.btnOpenCloud) {
       el.btnOpenCloud.addEventListener('click', () => {
         renderCloudUI();
@@ -2304,7 +3316,6 @@
       });
     }
 
-    // Sync Conflict Resolution Buttons
     if (el.btnMergeSync) {
       el.btnMergeSync.addEventListener('click', async () => {
         const cloudData = cloudState.pendingConflictCloudData;
@@ -2337,7 +3348,6 @@
       });
     }
 
-    // Auto-flush pending cloud uploads when phone reconnects to Internet
     window.addEventListener('online', () => {
       renderCloudUI();
       if (cloudState.user && state.pendingCloudUpload) {
@@ -2347,10 +3357,30 @@
     window.addEventListener('offline', () => {
       renderCloudUI();
     });
+
+    // 매월 1일 자정/앱 복귀 시 자동 의무 근로 시간 갱신 감지
+    const checkMonthRollover = () => {
+      const fresh = getTodayDate();
+      const prevMk = toMonthKey(today.year, today.monthIndex);
+      const freshMk = toMonthKey(fresh.year, fresh.monthIndex);
+      today = fresh;
+      if (freshMk !== prevMk) {
+        ensureMonthAutoMandatorySeeded(fresh.year, fresh.monthIndex, true);
+        if (viewYear === Number(prevMk.split('-')[0]) && viewMonthIndex === Number(prevMk.split('-')[1]) - 1) {
+          viewYear = fresh.year;
+          viewMonthIndex = fresh.monthIndex;
+        }
+        renderAll();
+      }
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkMonthRollover();
+    });
+    setInterval(checkMonthRollover, 60 * 1000);
+
     el.btnExportCsv.addEventListener('click', exportMonthCsv);
     el.btnExportJson.addEventListener('click', () => exportJsonBackup(false));
 
-    // One-Touch Backup Banner Actions
     el.btnQuickBackup.addEventListener('click', () => exportJsonBackup(false));
     el.btnSnoozeBackup.addEventListener('click', () => {
       const threeDaysLater = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
@@ -2366,7 +3396,6 @@
       e.target.value = '';
     });
 
-    // Pre-Reset Backup Prompt Modal
     el.btnResetMonthData.addEventListener('click', () => {
       const label = `${viewYear}년 ${viewMonthIndex + 1}월`;
       const prefix = `${viewYear}-${pad2(viewMonthIndex + 1)}-`;
@@ -2394,14 +3423,29 @@
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
     });
-    [el.installModal, el.themeModal, el.settingsModal, el.exitModal, el.resetConfirmModal, el.cloudModal, el.syncConflictModal].forEach((backdrop) => {
+    [
+      el.installModal,
+      el.themeModal,
+      el.settingsModal,
+      el.exitModal,
+      el.resetConfirmModal,
+      el.cloudModal,
+      el.syncConflictModal,
+      el.timePickerModal,
+      el.workAlertModal
+    ].forEach((backdrop) => {
       if (!backdrop) return;
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop) backdrop.classList.add('hidden');
       });
     });
 
-    // PWA install prompt listener
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && el.timePickerModal && !el.timePickerModal.classList.contains('hidden')) {
+        closeModal('timePickerModal');
+      }
+    });
+
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
@@ -2430,6 +3474,10 @@
 
   // ---------- Init ----------
 
+  ensureMonthAutoMandatorySeeded(today.year, today.monthIndex, true);
+  if (initialLoad.migrated) {
+    saveState({ skipCloud: false, touchUpdatedAt: true });
+  }
   applyTheme(state.theme, false);
   bindEvents();
   renderAll();
