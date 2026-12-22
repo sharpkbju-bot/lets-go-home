@@ -1594,6 +1594,7 @@ html, body {
 .leave-inline-input-wrap {
   display: flex;
   align-items: baseline;
+  justify-content: flex-end;
   gap: 3px;
 }
 
@@ -1607,6 +1608,15 @@ html, body {
   font-size: 1rem;
   font-weight: 800;
   font-family: inherit;
+  text-align: right;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.leave-inline-input::-webkit-inner-spin-button,
+.leave-inline-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .leave-unit {
