@@ -208,7 +208,7 @@
           </div>
 
           <div id="workHalfLeaveNotice" class="info-banner accent-amber hidden">
-            <span id="halfLeaveNoticeText">반차(의무 -4시간) 적용 중 · 최소 4시간 근로 필요<br />입력한 휴식·기타 시간만 차감됩니다.</span>
+            <span id="halfLeaveNoticeText">반차(의무 -4시간) 적용 중 · 최소 4시간 근로 필요<br />입력한 휴식 시간만 차감 · 기타는 근무 시간 인정</span>
           </div>
 
           <div id="workFormFields" class="work-form-fields">
@@ -318,24 +318,76 @@
               </div>
 
               <div class="break-action-row">
-                <span id="breakRuleHint" class="break-rule-hint">9h 미만 최소 30분 · 9h 이상 최소 60분 (휴식+기타 합산)</span>
+                <span id="breakRuleHint" class="break-rule-hint">9h 미만 최소 30분 · 9h 이상 최소 60분 (휴식 기준)</span>
                 <button type="button" id="btnAddBreak" class="add-entry-btn add-break-compact-btn">+ 구간 추가</button>
               </div>
               <div id="breakEntryList" class="entry-chip-list"></div>
             </div>
 
-            <!-- 기타 (분 단위, 다건 추가 및 수정 가능) -->
-            <div class="form-group">
+            <!-- 외근 및 기타(근무 시간 인정) (기타 시작 / 기타 종료 + 현재 버튼 + 분 직접 입력 및 다건 합산) -->
+            <div class="form-group break-split-group other-split-group">
               <div class="form-label-row">
-                <label for="inputOtherMinutes">기타 (분)</label>
+                <label for="inputOtherMinutes" class="stacked-field-label">외근 및 기타<span class="label-sub-line">(근무 시간 인정)</span></label>
                 <span id="otherSumLive" class="live-sum-tag">합계 0분</span>
               </div>
-              <div class="multi-entry-row">
+
+              <div class="input-row-2col">
+                <div class="form-group">
+                  <div class="form-label-row">
+                    <label for="inputOtherStart" class="sub-field-label">기타 시작</label>
+                    <button type="button" class="mini-now-btn" data-target="inputOtherStart">현재</button>
+                  </div>
+                  <button
+                    type="button"
+                    id="inputOtherStart"
+                    class="time-picker-trigger is-empty"
+                    data-time-field="otherStart"
+                    data-label="기타 시작 시간"
+                    data-value=""
+                    aria-label="기타 시작 시간 선택"
+                  >
+                    <span class="time-trigger-text">--:--</span>
+                    <svg class="time-trigger-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9"/>
+                      <polyline points="12 7 12 12 15.5 14"/>
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="form-group">
+                  <div class="form-label-row">
+                    <label for="inputOtherEnd" class="sub-field-label">기타 종료</label>
+                    <button type="button" class="mini-now-btn" data-target="inputOtherEnd">현재</button>
+                  </div>
+                  <button
+                    type="button"
+                    id="inputOtherEnd"
+                    class="time-picker-trigger is-empty"
+                    data-time-field="otherEnd"
+                    data-label="기타 종료 시간"
+                    data-value=""
+                    aria-label="기타 종료 시간 선택"
+                  >
+                    <span class="time-trigger-text">--:--</span>
+                    <svg class="time-trigger-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9"/>
+                      <polyline points="12 7 12 12 15.5 14"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="break-action-row">
+                <span class="break-rule-hint">체류 내 외근은 중복 방지 · 체류 외·종일 외근은 자동 합산</span>
+                <button type="button" id="btnAddOtherInterval" class="add-entry-btn add-break-compact-btn">+ 구간 추가</button>
+              </div>
+
+              <div class="multi-entry-row other-minutes-row">
                 <input
                   type="number"
                   id="inputOtherMinutes"
                   class="num-entry-input"
-                  placeholder="분 입력 (예: 10)"
+                  placeholder="분 직접 입력 (예: 10)"
                   min="0"
                   max="720"
                   inputmode="numeric"
@@ -468,9 +520,9 @@
           </div>
 
           <div class="daily-field-card card-purple">
-            <div class="df-header">
+            <div class="df-header df-header-stacked">
               <span class="df-dot"></span>
-              <span class="df-label">기타</span>
+              <span class="df-label">외근 및 기타<span class="df-label-sub">(근무 시간 인정)</span></span>
             </div>
             <strong id="infoOther" class="df-value">0분</strong>
             <span id="infoOtherSub" class="df-sub"></span>

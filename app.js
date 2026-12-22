@@ -340,6 +340,82 @@
     return breaksArr.reduce((acc, item) => acc + getBreakEntryMinutes(item), 0);
   }
 
+  function sumOthers(othersArr) {
+    if (!Array.isArray(othersArr)) return 0;
+    return othersArr.reduce((acc, item) => acc + getBreakEntryMinutes(item), 0);
+  }
+
+  /**
+   * 기타(근무 시간 인정) 항목별 체류 구간 중복 판별:
+   * - 출·퇴근이 모두 있는 경우: [clockInMin, adjustedOut]과 겹치는 구간은 체류 시간에 이미 포함되어 있으므로
+   *   이중 합산하지 않고(insideMinutes), 출근 전·퇴근 후 구간 및 분 직접 입력만 addedMinutes로 가산.
+   * - 출근만 있는 경우(근무 중): clockInMin 이전 구간 및 분 직접 입력만 addedMinutes로 반영,
+   *   clockInMin 이후 구간은 진행 중인 체류 시간 내 외근으로 간주해 이중 반영 방지.
+   */
+  function splitOtherMinutesByStay(othersArr, clockInMin, adjustedOut, nextDay = false) {
+    if (!Array.isArray(othersArr) || othersArr.length === 0) {
+      return { totalMinutes: 0, addedMinutes: 0, insideMinutes: 0 };
+    }
+    let totalMinutes = 0;
+    let addedMinutes = 0;
+
+    othersArr.forEach((entry) => {
+      const mins = getBreakEntryMinutes(entry);
+      if (mins <= 0) return;
+      totalMinutes += mins;
+
+      // 분 직접 입력 (숫자) -> 출근·퇴근 외 추가 외부 업무로 가산
+      if (typeof entry === 'number' || !entry || typeof entry !== 'object' || !entry.start || !entry.end) {
+        addedMinutes += mins;
+        return;
+      }
+
+      const s = parseTimeToMinutes(entry.start);
+      const e = parseTimeToMinutes(entry.end);
+      if (s === null || e === null) {
+        addedMinutes += mins;
+        return;
+      }
+
+      let eAdj = e;
+      if (eAdj < s) {
+        if (nextDay) {
+          eAdj += 1440;
+        } else {
+          addedMinutes += mins;
+          return;
+        }
+      }
+      const intervalLen = Math.max(0, eAdj - s);
+      if (intervalLen === 0) return;
+
+      // 출근 & 퇴근 모두 존재: [clockInMin, adjustedOut]과 겹치는 부분 제외
+      if (clockInMin !== null && adjustedOut !== null) {
+        let overlap = Math.max(0, Math.min(eAdj, adjustedOut) - Math.max(s, clockInMin));
+        if (nextDay && adjustedOut > 1440) {
+          const shiftedOverlap = Math.max(0, Math.min(eAdj + 1440, adjustedOut) - Math.max(s + 1440, clockInMin));
+          overlap = Math.max(overlap, shiftedOverlap);
+        }
+        const outside = Math.max(0, intervalLen - overlap);
+        addedMinutes += outside;
+        return;
+      }
+
+      // 출근만 존재(근무 중): clockInMin 이전 구간만 추가 외부 업무로 반영
+      if (clockInMin !== null) {
+        const beforeClockIn = Math.max(0, Math.min(eAdj, clockInMin) - s);
+        addedMinutes += beforeClockIn;
+        return;
+      }
+
+      // 종일 외근·출장 (출·퇴근 미입력): 전체 시간 인정
+      addedMinutes += mins;
+    });
+
+    const insideMinutes = Math.max(0, totalMinutes - addedMinutes);
+    return { totalMinutes, addedMinutes, insideMinutes };
+  }
+
   function formatBreakEntryLabel(entry) {
     if (entry && typeof entry === 'object' && entry.start && entry.end) {
       return `${entry.start}~${entry.end} (${entry.minutes}분)`;
@@ -382,14 +458,20 @@
   /**
    * 일일 업무 시간 계산 엔진 (v2.50):
    * - 출근 08:00 이전 -> 무조건 08:00 적용
-   * - 일반 근무일:
-   *   * 체류 9시간(540분) 미만: 적용 공제 = Math.max(30분, 휴식 + 기타)
-   *   * 체류 9시간(540분) 이상: 적용 공제 = Math.max(60분, 휴식 + 기타)
-   *   * 실근무 = Math.max(0, 체류 - 적용 공제)
+   * - 기타(근무 시간 인정):
+   *   * 출근~퇴근 사이 구간(중간 외근) -> 이미 체류 시간에 포함되므로 이중 합산 방지 (기록 유지)
+   *   * 출근 전/퇴근 후 외부 업무 구간 & 분 직접 입력 -> 체류 시간에 추가 합산 (totalStay = 체류 + 추가 외부 업무)
+   * - 일반 근무일 (출·퇴근 입력):
+   *   * (체류 + 추가 외부 업무) 9시간(540분) 미만: 휴식 공제 = Math.max(30분, 휴식)
+   *   * (체류 + 추가 외부 업무) 9시간(540분) 이상: 휴식 공제 = Math.max(60분, 휴식)
+   *   * 실근무 = Math.max(0, (체류 + 추가 외부 업무) - 휴식 공제)
+   * - 종일 외근·출장 (출·퇴근 미입력 & 기타 입력, 일반 근무일):
+   *   * 무조건 9시간 이상 체류 로직 적용 -> 휴식 공제 = Math.max(60분, 휴식)
+   *   * 실근무 = Math.max(0, 기타 합계 - 휴식 공제)
    * - 반차일(오전/오후 반차):
    *   * 의무 근로 시간에서 4시간 차감 (leaveDeductionMinutes = 240)
-   *   * 체류 시간 무관하게 강제 30/60분 공제 없음 -> 입력한 (휴식 + 기타)만 차감
-   *   * 실근무 = Math.max(0, 체류 - (휴식 + 기타)) (4시간 10분 등 초과 시 그대로 인정!)
+   *   * 체류 시간 무관하게 강제 30/60분 공제 없음 -> 입력한 휴식만 차감
+   *   * 실근무 = Math.max(0, (체류 + 추가 외부 업무) - 휴식) (4시간 10분 등 초과 시 그대로 인정!)
    *   * 4시간(240분) 미만 시 isUnderHalfTarget = true
    * - 종일 휴가(연차/공가):
    *   * 의무 근로 시간에서 8시간 차감 (leaveDeductionMinutes = 480), 실근무 0분
@@ -405,14 +487,18 @@
         isFullLeave: false,
         isSpecialLeave: false,
         isHalfLeave: false,
+        isFullDayExternal: false,
         leave: '',
         leaveDeductionMinutes: 0,
         targetMinutes: STANDARD_DAY_MINUTES,
         actualWorkMinutes: 0,
         totalMinutes: 0,
         stayMinutes: 0,
+        totalStayMinutes: 0,
         rawBreakSum: 0,
         otherSum: 0,
+        otherAddedMinutes: 0,
+        otherInsideMinutes: 0,
         rawDeduction: 0,
         minDeductionRule: 0,
         effectiveDeduction: 0,
@@ -430,8 +516,8 @@
     const leave = record.leave || '';
     const leaveDeductionMinutes = LEAVE_MANDATORY_DEDUCTION_MINUTES[leave] || 0;
     const rawBreakSum = sumBreaks(record.breaks);
-    const otherSum = sumNumbers(record.others);
-    const rawDeduction = rawBreakSum + otherSum;
+    const otherSum = sumOthers(record.others);
+    const rawDeduction = rawBreakSum;
     const normalizedIn = normalizeClockIn(record.clockIn);
     const clockInMin = parseTimeToMinutes(normalizedIn);
     const clockOutMin = parseTimeToMinutes(record.clockOut);
@@ -444,14 +530,18 @@
         isFullLeave: true,
         isSpecialLeave: true,
         isHalfLeave: false,
+        isFullDayExternal: false,
         leave,
         leaveDeductionMinutes: 0,
         targetMinutes: 0,
         actualWorkMinutes: 0,
         totalMinutes: 0,
         stayMinutes: 0,
+        totalStayMinutes: 0,
         rawBreakSum: 0,
         otherSum: 0,
+        otherAddedMinutes: 0,
+        otherInsideMinutes: 0,
         rawDeduction: 0,
         minDeductionRule: 0,
         effectiveDeduction: 0,
@@ -474,14 +564,18 @@
         isFullLeave: true,
         isSpecialLeave: false,
         isHalfLeave: false,
+        isFullDayExternal: false,
         leave,
         leaveDeductionMinutes: STANDARD_DAY_MINUTES,
         targetMinutes: 0,
         actualWorkMinutes: 0,
         totalMinutes: 0,
         stayMinutes: 0,
+        totalStayMinutes: 0,
         rawBreakSum: 0,
         otherSum: 0,
+        otherAddedMinutes: 0,
+        otherInsideMinutes: 0,
         rawDeduction: 0,
         minDeductionRule: 0,
         effectiveDeduction: 0,
@@ -518,14 +612,18 @@
           isFullLeave: false,
           isSpecialLeave: false,
           isHalfLeave: halfLeave,
+          isFullDayExternal: false,
           leave,
           leaveDeductionMinutes,
           targetMinutes,
           actualWorkMinutes: 0,
           totalMinutes: 0,
           stayMinutes: 0,
+          totalStayMinutes: 0,
           rawBreakSum,
           otherSum,
+          otherAddedMinutes: 0,
+          otherInsideMinutes: 0,
           rawDeduction,
           minDeductionRule: 0,
           effectiveDeduction: rawDeduction,
@@ -541,22 +639,24 @@
       }
 
       const stayMinutes = adjustedOut - clockInMin;
+      const otherSplit = splitOtherMinutesByStay(record.others, clockInMin, adjustedOut, Boolean(record.nextDay));
+      const otherAddedMinutes = otherSplit.addedMinutes;
+      const otherInsideMinutes = otherSplit.insideMinutes;
+      const totalStayMinutes = stayMinutes + otherAddedMinutes;
 
-      // 반차일은 체류 시간 무관하게 입력한 휴식·기타만 차감
-      // 일반 근무일은 체류 9시간 이상 최소 60분, 9시간 미만 최소 30분 (휴식+기타 합산 기준)
+      // 반차일은 체류 시간 무관하게 입력한 휴식만 차감
+      // 일반 근무일은 (체류 + 출근전/퇴근후 외부 업무) 9시간 이상 최소 60분, 9시간 미만 최소 30분 공제
       const minDeductionRule = halfLeave
         ? 0
-        : (stayMinutes >= STAY_LONG_THRESHOLD_MINUTES ? MIN_BREAK_LONG_MINUTES : MIN_BREAK_SHORT_MINUTES);
+        : (totalStayMinutes >= STAY_LONG_THRESHOLD_MINUTES ? MIN_BREAK_LONG_MINUTES : MIN_BREAK_SHORT_MINUTES);
       const effectiveDeduction = halfLeave
-        ? rawDeduction
-        : Math.max(minDeductionRule, rawDeduction);
-      const deductionAutoAdjusted = !halfLeave && rawDeduction < minDeductionRule;
-      const deductionExceeded = !halfLeave && rawDeduction > minDeductionRule;
-      const effectiveBreak = halfLeave
         ? rawBreakSum
-        : Math.max(0, effectiveDeduction - otherSum);
+        : Math.max(minDeductionRule, rawBreakSum);
+      const deductionAutoAdjusted = !halfLeave && rawBreakSum < minDeductionRule;
+      const deductionExceeded = !halfLeave && rawBreakSum > minDeductionRule;
+      const effectiveBreak = effectiveDeduction;
 
-      const rawActual = stayMinutes - effectiveDeduction;
+      const rawActual = totalStayMinutes - effectiveDeduction;
       const negativeClamped = rawActual < 0;
       const actualWorkMinutes = Math.max(0, rawActual);
       const isUnderHalfTarget = halfLeave && actualWorkMinutes < HALF_DAY_MINUTES;
@@ -568,14 +668,18 @@
         isFullLeave: false,
         isSpecialLeave: false,
         isHalfLeave: halfLeave,
+        isFullDayExternal: false,
         leave,
         leaveDeductionMinutes,
         targetMinutes,
         actualWorkMinutes,
         totalMinutes: actualWorkMinutes,
         stayMinutes,
+        totalStayMinutes,
         rawBreakSum,
         otherSum,
+        otherAddedMinutes,
+        otherInsideMinutes,
         rawDeduction,
         minDeductionRule,
         effectiveDeduction,
@@ -591,24 +695,30 @@
     }
 
     // 출근만 입력됨 -> 근무 중 & 예상 퇴근 시각 계산
+    // (출근 전 외부 업무 & 분 직접 입력만 가산, 출근 이후 구간은 진행 중 체류 내 외근으로 이중 반영 방지)
     if (clockInMin !== null) {
-      let expectedSpan = 0;
+      const otherSplit = splitOtherMinutesByStay(record.others, clockInMin, null, Boolean(record.nextDay));
+      const otherAddedMinutes = otherSplit.addedMinutes;
+      const otherInsideMinutes = otherSplit.insideMinutes;
+
+      let totalStayNeeded = 0;
       let expectedBreakNote = 0;
 
       if (halfLeave) {
-        expectedBreakNote = rawDeduction;
-        expectedSpan = HALF_DAY_MINUTES + rawDeduction;
+        expectedBreakNote = rawBreakSum;
+        totalStayNeeded = HALF_DAY_MINUTES + rawBreakSum;
       } else {
-        const candidate30 = STANDARD_DAY_MINUTES + Math.max(MIN_BREAK_SHORT_MINUTES, rawDeduction);
+        const candidate30 = STANDARD_DAY_MINUTES + Math.max(MIN_BREAK_SHORT_MINUTES, rawBreakSum);
         if (candidate30 < STAY_LONG_THRESHOLD_MINUTES) {
-          expectedSpan = candidate30;
-          expectedBreakNote = Math.max(MIN_BREAK_SHORT_MINUTES, rawDeduction);
+          totalStayNeeded = candidate30;
+          expectedBreakNote = Math.max(MIN_BREAK_SHORT_MINUTES, rawBreakSum);
         } else {
-          expectedBreakNote = Math.max(MIN_BREAK_LONG_MINUTES, rawDeduction);
-          expectedSpan = STANDARD_DAY_MINUTES + expectedBreakNote;
+          expectedBreakNote = Math.max(MIN_BREAK_LONG_MINUTES, rawBreakSum);
+          totalStayNeeded = STANDARD_DAY_MINUTES + expectedBreakNote;
         }
       }
 
+      const expectedSpan = Math.max(0, totalStayNeeded - otherAddedMinutes);
       const expectedTotal = clockInMin + expectedSpan;
       const isNextDayExpected = expectedTotal >= 1440;
       const expectedClockOut = (isNextDayExpected ? '익일 ' : '') + minutesToHHMM(expectedTotal);
@@ -620,18 +730,22 @@
         isFullLeave: false,
         isSpecialLeave: false,
         isHalfLeave: halfLeave,
+        isFullDayExternal: false,
         leave,
         leaveDeductionMinutes,
         targetMinutes,
         actualWorkMinutes: 0,
         totalMinutes: 0,
         stayMinutes: 0,
+        totalStayMinutes: 0,
         rawBreakSum,
         otherSum,
+        otherAddedMinutes,
+        otherInsideMinutes,
         rawDeduction,
         minDeductionRule: halfLeave ? 0 : MIN_BREAK_SHORT_MINUTES,
         effectiveDeduction: expectedBreakNote,
-        deductionAutoAdjusted: !halfLeave && rawDeduction < MIN_BREAK_SHORT_MINUTES,
+        deductionAutoAdjusted: !halfLeave && rawBreakSum < MIN_BREAK_SHORT_MINUTES,
         deductionExceeded: false,
         effectiveBreak: rawBreakSum,
         isUnderHalfTarget: false,
@@ -642,39 +756,90 @@
       };
     }
 
-    // 반차만 선택됨 (출·퇴근 미입력)
+    // 반차만 선택됨 (출·퇴근 미입력, 기타 근무 시간 입력 시 반차 기준 적용: 입력한 휴식만 차감)
     if (halfLeave) {
+      const hasOtherWork = otherSum > 0;
+      const rawActual = hasOtherWork ? otherSum - rawBreakSum : 0;
+      const negativeClamped = hasOtherWork && rawActual < 0;
+      const actualWorkMinutes = hasOtherWork ? Math.max(0, rawActual) : 0;
       return {
         hasRecord: true,
-        hasCompletedWork: false,
+        hasCompletedWork: hasOtherWork,
         inProgress: false,
         isFullLeave: false,
         isSpecialLeave: false,
         isHalfLeave: true,
+        isFullDayExternal: hasOtherWork,
         leave,
         leaveDeductionMinutes: HALF_DAY_MINUTES,
         targetMinutes: HALF_DAY_MINUTES,
-        actualWorkMinutes: 0,
-        totalMinutes: 0,
+        actualWorkMinutes,
+        totalMinutes: actualWorkMinutes,
         stayMinutes: 0,
+        totalStayMinutes: hasOtherWork ? otherSum : 0,
         rawBreakSum,
         otherSum,
+        otherAddedMinutes: hasOtherWork ? otherSum : 0,
+        otherInsideMinutes: 0,
         rawDeduction,
         minDeductionRule: 0,
-        effectiveDeduction: rawDeduction,
+        effectiveDeduction: rawBreakSum,
         deductionAutoAdjusted: false,
         deductionExceeded: false,
         effectiveBreak: rawBreakSum,
+        isUnderHalfTarget: hasOtherWork && actualWorkMinutes < HALF_DAY_MINUTES,
+        expectedClockOut: null,
+        expectedBreakNote: 0,
+        invalidTimeOrder: false,
+        negativeClamped
+      };
+    }
+
+    // 종일 외근·출장 (출·퇴근 미입력 & 기타 입력): 무조건 9시간 이상 체류 로직 적용 (최소 휴식 60분 공제)
+    if (otherSum > 0) {
+      const minDeductionRule = MIN_BREAK_LONG_MINUTES;
+      const effectiveDeduction = Math.max(minDeductionRule, rawBreakSum);
+      const deductionAutoAdjusted = rawBreakSum < minDeductionRule;
+      const deductionExceeded = rawBreakSum > minDeductionRule;
+      const rawActual = otherSum - effectiveDeduction;
+      const negativeClamped = rawActual < 0;
+      const actualWorkMinutes = Math.max(0, rawActual);
+
+      return {
+        hasRecord: true,
+        hasCompletedWork: true,
+        inProgress: false,
+        isFullLeave: false,
+        isSpecialLeave: false,
+        isHalfLeave: false,
+        isFullDayExternal: true,
+        leave: '',
+        leaveDeductionMinutes: 0,
+        targetMinutes: STANDARD_DAY_MINUTES,
+        actualWorkMinutes,
+        totalMinutes: actualWorkMinutes,
+        stayMinutes: 0,
+        totalStayMinutes: otherSum,
+        rawBreakSum,
+        otherSum,
+        otherAddedMinutes: otherSum,
+        otherInsideMinutes: 0,
+        rawDeduction,
+        minDeductionRule,
+        effectiveDeduction,
+        deductionAutoAdjusted,
+        deductionExceeded,
+        effectiveBreak: effectiveDeduction,
         isUnderHalfTarget: false,
         expectedClockOut: null,
         expectedBreakNote: 0,
         invalidTimeOrder: false,
-        negativeClamped: false
+        negativeClamped
       };
     }
 
-    // 휴식/기타만 입력된 경우
-    if (rawBreakSum > 0 || otherSum > 0 || record.pendingBreakStart) {
+    // 출·퇴근 및 완료된 기타 없이 휴식 또는 진행 중 시작시각만 입력된 경우
+    if (rawBreakSum > 0 || record.pendingBreakStart || record.pendingOtherStart) {
       return {
         hasRecord: true,
         hasCompletedWork: false,
@@ -682,17 +847,21 @@
         isFullLeave: false,
         isSpecialLeave: false,
         isHalfLeave: false,
+        isFullDayExternal: false,
         leave: '',
         leaveDeductionMinutes: 0,
         targetMinutes: STANDARD_DAY_MINUTES,
         actualWorkMinutes: 0,
         totalMinutes: 0,
         stayMinutes: 0,
+        totalStayMinutes: 0,
         rawBreakSum,
-        otherSum,
+        otherSum: 0,
+        otherAddedMinutes: 0,
+        otherInsideMinutes: 0,
         rawDeduction,
         minDeductionRule: 0,
-        effectiveDeduction: rawDeduction,
+        effectiveDeduction: rawBreakSum,
         deductionAutoAdjusted: false,
         deductionExceeded: false,
         effectiveBreak: rawBreakSum,
@@ -711,14 +880,18 @@
       isFullLeave: false,
       isSpecialLeave: false,
       isHalfLeave: false,
+      isFullDayExternal: false,
       leave: '',
       leaveDeductionMinutes: 0,
       targetMinutes: STANDARD_DAY_MINUTES,
       actualWorkMinutes: 0,
       totalMinutes: 0,
       stayMinutes: 0,
+      totalStayMinutes: 0,
       rawBreakSum: 0,
       otherSum: 0,
+      otherAddedMinutes: 0,
+      otherInsideMinutes: 0,
       rawDeduction: 0,
       minDeductionRule: 0,
       effectiveDeduction: 0,
@@ -1049,6 +1222,9 @@
     breakRuleHint: document.getElementById('breakRuleHint'),
     breakSumLive: document.getElementById('breakSumLive'),
     breakEntryList: document.getElementById('breakEntryList'),
+    inputOtherStart: document.getElementById('inputOtherStart'),
+    inputOtherEnd: document.getElementById('inputOtherEnd'),
+    btnAddOtherInterval: document.getElementById('btnAddOtherInterval'),
     inputOtherMinutes: document.getElementById('inputOtherMinutes'),
     btnAddOther: document.getElementById('btnAddOther'),
     otherSumLive: document.getElementById('otherSumLive'),
@@ -1279,6 +1455,14 @@
         setTimePickerFromHHMM(minutesToHHMM(startMin + 30));
       } else {
         setTimePickerFromHHMM('12:30');
+      }
+    } else if (timePickerState.fieldType === 'otherEnd') {
+      const startVal = getTimeFieldValue(el.inputOtherStart);
+      const startMin = parseTimeToMinutes(startVal);
+      if (startMin !== null) {
+        setTimePickerFromHHMM(minutesToHHMM(startMin + 10));
+      } else {
+        setTimePickerFromHHMM('');
       }
     } else {
       setTimePickerFromHHMM('');
@@ -1989,6 +2173,8 @@
         ? (record.nextDay ? `익일 ${record.clockOut}` : record.clockOut)
         : '근무 중';
       el.workColSub.textContent = `${inDisp} ~ ${outLabel}`;
+    } else if (!calc.isFullLeave && calc.otherSum > 0) {
+      el.workColSub.textContent = `기타 근무 ${formatHoursMinutes(calc.otherSum)}`;
     } else if (calc.isFullLeave) {
       el.workColSub.textContent = `${calc.leave} 적용 중`;
     } else {
@@ -2020,9 +2206,11 @@
     el.inputNextDay.checked = Boolean(rec.nextDay);
     setTimeFieldValue(el.inputBreakStart, rec.pendingBreakStart || '');
     setTimeFieldValue(el.inputBreakEnd, '');
+    setTimeFieldValue(el.inputOtherStart, rec.pendingOtherStart || '');
+    setTimeFieldValue(el.inputOtherEnd, '');
     el.inputOtherMinutes.value = '';
     draftBreaks = Array.isArray(rec.breaks) ? JSON.parse(JSON.stringify(rec.breaks)) : [];
-    draftOthers = Array.isArray(rec.others) ? [...rec.others] : [];
+    draftOthers = Array.isArray(rec.others) ? JSON.parse(JSON.stringify(rec.others)) : [];
   }
 
   function renderWorkForm() {
@@ -2043,12 +2231,12 @@
     el.workHalfLeaveNotice.classList.toggle('hidden', !halfLeave);
     if (halfLeave) {
       el.halfLeaveNoticeText.innerHTML =
-        `${leave}(의무 -4시간) 적용 중 · 최소 4시간 근로 필요<br />입력한 휴식·기타 시간만 차감됩니다.`;
+        `${leave}(의무 -4시간) 적용 중 · 최소 4시간 근로 필요<br />입력한 휴식 시간만 차감 · 기타는 근무 시간 인정`;
     }
     if (el.breakRuleHint) {
       el.breakRuleHint.textContent = halfLeave
-        ? '반차일: 입력한 휴식·기타만 차감'
-        : '9h 미만 최소 30분 · 9h 이상 최소 60분 (휴식+기타 합산)';
+        ? '반차일: 입력한 휴식 시간만 차감'
+        : '9h 미만 최소 30분 · 9h 이상 최소 60분 (휴식 기준)';
     }
     el.workFormFields.classList.toggle('disabled-fields', fullLeave);
 
@@ -2073,15 +2261,31 @@
     return { invalid: false, entry: { start, end, minutes: res.minutes } };
   }
 
+  function getPendingOtherIntervalEntry() {
+    const start = getTimeFieldValue(el.inputOtherStart);
+    const end = getTimeFieldValue(el.inputOtherEnd);
+    if (!start || !end) return null;
+    const res = computeBreakInterval(start, end, el.inputNextDay.checked);
+    if (!res.valid) return { invalid: true, reason: res.reason };
+    return { invalid: false, entry: { start, end, minutes: res.minutes } };
+  }
+
   function buildDraftPreviewRecord() {
     const rec = state.records[selectedDateKey] || {};
     const pendingBreak = getPendingBreakEntry();
+    const pendingOtherInterval = getPendingOtherIntervalEntry();
     const pendingOther = getPendingMinutes(el.inputOtherMinutes);
     const breaks = [...draftBreaks];
     if (pendingBreak && !pendingBreak.invalid) {
       breaks.push(pendingBreak.entry);
     }
-    const others = pendingOther ? [...draftOthers, pendingOther] : [...draftOthers];
+    const others = [...draftOthers];
+    if (pendingOtherInterval && !pendingOtherInterval.invalid) {
+      others.push(pendingOtherInterval.entry);
+    }
+    if (pendingOther) {
+      others.push(pendingOther);
+    }
 
     return {
       clockIn: normalizeClockIn(getTimeFieldValue(el.inputClockIn)),
@@ -2092,6 +2296,9 @@
       pendingBreakStart: getTimeFieldValue(el.inputBreakStart) && !getTimeFieldValue(el.inputBreakEnd)
         ? getTimeFieldValue(el.inputBreakStart)
         : '',
+      pendingOtherStart: getTimeFieldValue(el.inputOtherStart) && !getTimeFieldValue(el.inputOtherEnd)
+        ? getTimeFieldValue(el.inputOtherStart)
+        : '',
       leave: rec.leave || ''
     };
   }
@@ -2099,8 +2306,11 @@
   function renderEntryChips() {
     const pendingBreak = getPendingBreakEntry();
     const pendingBreakMin = pendingBreak && !pendingBreak.invalid ? pendingBreak.entry.minutes : 0;
+    const pendingOtherInterval = getPendingOtherIntervalEntry();
+    const pendingOtherIntervalMin = pendingOtherInterval && !pendingOtherInterval.invalid ? pendingOtherInterval.entry.minutes : 0;
+    const pendingOtherMin = getPendingMinutes(el.inputOtherMinutes) || 0;
     const breakSum = sumBreaks(draftBreaks) + pendingBreakMin;
-    const otherSum = sumNumbers(draftOthers);
+    const otherSum = sumOthers(draftOthers) + pendingOtherIntervalMin + pendingOtherMin;
 
     el.breakSumLive.textContent = `합계 ${breakSum}분`;
     el.otherSumLive.textContent = `합계 ${otherSum}분`;
@@ -2127,16 +2337,16 @@
     });
 
     el.otherEntryList.innerHTML = '';
-    draftOthers.forEach((min, idx) => {
+    draftOthers.forEach((entry, idx) => {
       const chip = document.createElement('span');
       chip.className = 'entry-chip other-chip';
       const labelSpan = document.createElement('span');
-      labelSpan.textContent = `${min}분`;
+      labelSpan.textContent = formatBreakEntryLabel(entry);
       chip.appendChild(labelSpan);
 
       const rm = document.createElement('button');
       rm.type = 'button';
-      rm.setAttribute('aria-label', `기타 ${min}분 삭제`);
+      rm.setAttribute('aria-label', `기타 ${formatBreakEntryLabel(entry)} 삭제`);
       rm.textContent = '×';
       rm.addEventListener('click', () => {
         draftOthers.splice(idx, 1);
@@ -2151,7 +2361,11 @@
   function renderWorkPreview() {
     const pendingBreak = getPendingBreakEntry();
     const pendingBreakMin = pendingBreak && !pendingBreak.invalid ? pendingBreak.entry.minutes : 0;
+    const pendingOtherInterval = getPendingOtherIntervalEntry();
+    const pendingOtherIntervalMin = pendingOtherInterval && !pendingOtherInterval.invalid ? pendingOtherInterval.entry.minutes : 0;
+    const pendingOtherMin = getPendingMinutes(el.inputOtherMinutes) || 0;
     el.breakSumLive.textContent = `합계 ${sumBreaks(draftBreaks) + pendingBreakMin}분`;
+    el.otherSumLive.textContent = `합계 ${sumOthers(draftOthers) + pendingOtherIntervalMin + pendingOtherMin}분`;
 
     el.workPreviewBox.classList.remove('is-warn');
 
@@ -2161,6 +2375,15 @@
       el.workPreviewText.textContent = pendingBreak.reason === 'zero'
         ? '⚠ 휴식 시작과 휴식 종료 시간이 같습니다.'
         : '⚠ 휴식 종료 시간이 휴식 시작 시간보다 빠릅니다.';
+      return;
+    }
+
+    if (pendingOtherInterval && pendingOtherInterval.invalid) {
+      el.workPreviewBox.classList.remove('hidden');
+      el.workPreviewBox.classList.add('is-warn');
+      el.workPreviewText.textContent = pendingOtherInterval.reason === 'zero'
+        ? '⚠ 기타 시작과 기타 종료 시간이 같습니다.'
+        : '⚠ 기타 종료 시간이 기타 시작 시간보다 빠릅니다.';
       return;
     }
 
@@ -2177,31 +2400,67 @@
 
     if (previewRecord.clockIn && previewRecord.clockOut) {
       el.workPreviewBox.classList.remove('hidden');
+      let otherNote = '';
+      if (calc.otherAddedMinutes > 0 && calc.otherInsideMinutes > 0) {
+        otherNote = ` · 외부 +${calc.otherAddedMinutes}분 (체류내 ${calc.otherInsideMinutes}분 포함)`;
+      } else if (calc.otherAddedMinutes > 0) {
+        otherNote = ` · 외부 +${calc.otherAddedMinutes}분 합산`;
+      } else if (calc.otherInsideMinutes > 0) {
+        otherNote = ` · 체류내 외근 ${calc.otherInsideMinutes}분 (중복 제외)`;
+      }
+
       if (calc.isHalfLeave) {
         if (calc.isUnderHalfTarget) {
           el.workPreviewBox.classList.add('is-warn');
           el.workPreviewText.innerHTML =
-            `<span class="preview-line-main">⚠ 근로 시간이 4시간 미만입니다.</span><span class="preview-line-sub">현재 실근무 ${formatHoursMinutes(calc.actualWorkMinutes)} · 휴식+기타 ${calc.rawDeduction}분 차감</span>`;
+            `<span class="preview-line-main">⚠ 근로 시간이 4시간 미만입니다.</span><span class="preview-line-sub">현재 실근무 ${formatHoursMinutes(calc.actualWorkMinutes)} · 휴식 ${calc.rawBreakSum}분 차감${otherNote}</span>`;
         } else {
           el.workPreviewText.innerHTML =
-            `<span class="preview-line-main">${calc.leave} 실근무 인정: ${formatHoursMinutes(calc.actualWorkMinutes)}</span><span class="preview-line-sub">휴식+기타 ${calc.rawDeduction}분 차감 · 의무 -4시간 별도</span>`;
+            `<span class="preview-line-main">${calc.leave} 실근무 인정: ${formatHoursMinutes(calc.actualWorkMinutes)}</span><span class="preview-line-sub">휴식 ${calc.rawBreakSum}분 차감${otherNote} · 의무 -4시간 별도</span>`;
         }
         return;
       }
 
-      const ruleSub = calc.deductionAutoAdjusted
-        ? `체류 ${calc.stayMinutes >= STAY_LONG_THRESHOLD_MINUTES ? '9h 이상' : '9h 미만'} · 공제 ${calc.minDeductionRule}분 일괄 적용`
-        : `휴식+기타 ${calc.effectiveDeduction}분 차감`;
+      const breakSub = calc.deductionAutoAdjusted
+        ? `총체류 ${calc.totalStayMinutes >= STAY_LONG_THRESHOLD_MINUTES ? '9h 이상' : '9h 미만'} · 휴식 ${calc.minDeductionRule}분 공제`
+        : `휴식 ${calc.effectiveDeduction}분 차감`;
       el.workPreviewText.innerHTML =
-        `<span class="preview-line-main">예상 실제 업무 시간: ${formatHoursMinutes(calc.totalMinutes)}</span><span class="preview-line-sub">${ruleSub}</span>`;
+        `<span class="preview-line-main">예상 실제 업무 시간: ${formatHoursMinutes(calc.totalMinutes)}</span><span class="preview-line-sub">${breakSub}${otherNote}</span>`;
       return;
     }
 
     if (calc.inProgress && calc.expectedClockOut) {
       el.workPreviewBox.classList.remove('hidden');
       const targetLabel = calc.isHalfLeave ? '4시간' : '8시간';
+      let otherNote = '';
+      if (calc.otherAddedMinutes > 0) {
+        otherNote = ` · 외부 +${calc.otherAddedMinutes}분 반영`;
+      } else if (calc.otherInsideMinutes > 0) {
+        otherNote = ` · 체류내 외근 ${calc.otherInsideMinutes}분 포함`;
+      }
       el.workPreviewText.innerHTML =
-        `<span class="preview-line-main">🏠 ${targetLabel} 기준 예상 퇴근: ${calc.expectedClockOut}</span><span class="preview-line-sub">예상 공제 ${calc.expectedBreakNote}분 반영</span>`;
+        `<span class="preview-line-main">🏠 ${targetLabel} 기준 예상 퇴근: ${calc.expectedClockOut}</span><span class="preview-line-sub">예상 휴식 ${calc.expectedBreakNote}분${otherNote}</span>`;
+      return;
+    }
+
+    if (calc.hasCompletedWork && calc.isFullDayExternal) {
+      el.workPreviewBox.classList.remove('hidden');
+      if (calc.isHalfLeave) {
+        if (calc.isUnderHalfTarget) {
+          el.workPreviewBox.classList.add('is-warn');
+          el.workPreviewText.innerHTML =
+            `<span class="preview-line-main">⚠ 근로 시간이 4시간 미만입니다.</span><span class="preview-line-sub">외부 근무 ${formatHoursMinutes(calc.actualWorkMinutes)} · 휴식 ${calc.rawBreakSum}분 차감</span>`;
+        } else {
+          el.workPreviewText.innerHTML =
+            `<span class="preview-line-main">${calc.leave} 외부 실근무: ${formatHoursMinutes(calc.actualWorkMinutes)}</span><span class="preview-line-sub">휴식 ${calc.rawBreakSum}분 차감 · 의무 -4시간 별도</span>`;
+        }
+      } else {
+        const extBreakSub = calc.deductionAutoAdjusted
+          ? '종일 외근·출장(9h 이상 기준) · 휴식 60분 공제'
+          : `종일 외근·출장 · 휴식 ${calc.effectiveDeduction}분 차감`;
+        el.workPreviewText.innerHTML =
+          `<span class="preview-line-main">종일 외근·출장 업무 시간: ${formatHoursMinutes(calc.totalMinutes)}</span><span class="preview-line-sub">${extBreakSub}</span>`;
+      }
       return;
     }
 
@@ -2412,11 +2671,17 @@
     // 기타 display
     if (calc.otherSum > 0) {
       el.infoOther.textContent = formatHoursMinutes(calc.otherSum);
-      if (record && Array.isArray(record.others) && record.others.length > 1) {
-        el.infoOtherSub.textContent = `합산 (${record.others.join('+')})`;
+      if (record && Array.isArray(record.others) && record.others.length === 1 && typeof record.others[0] === 'object' && record.others[0].start && record.others[0].end) {
+        el.infoOtherSub.textContent = `${record.others[0].start}~${record.others[0].end}`;
+      } else if (record && Array.isArray(record.others) && record.others.length > 1) {
+        const parts = record.others.map((e) => getBreakEntryMinutes(e));
+        el.infoOtherSub.textContent = `합산 (${parts.join('+')})`;
       } else {
         el.infoOtherSub.textContent = '';
       }
+    } else if (record && record.pendingOtherStart) {
+      el.infoOther.textContent = '기타 중';
+      el.infoOtherSub.textContent = `${record.pendingOtherStart}~`;
     } else {
       el.infoOther.textContent = '0분';
       el.infoOtherSub.textContent = '';
@@ -2474,6 +2739,33 @@
     showToast(`휴식 구간 ${start}~${end} (${res.minutes}분) 추가됨`);
   }
 
+  function addOtherIntervalEntry() {
+    const start = getTimeFieldValue(el.inputOtherStart);
+    const end = getTimeFieldValue(el.inputOtherEnd);
+    if (!start || !end) {
+      showToast('기타 시작과 기타 종료 시간을 모두 입력해 주세요.', 'warn');
+      return;
+    }
+    const res = computeBreakInterval(start, end, el.inputNextDay.checked);
+    if (!res.valid) {
+      showToast(
+        res.reason === 'zero'
+          ? '기타 시작과 종료 시간이 같습니다.'
+          : '기타 종료 시간이 시작 시간보다 빠릅니다.',
+        'warn',
+        2200
+      );
+      return;
+    }
+
+    draftOthers.push({ start, end, minutes: res.minutes });
+    setTimeFieldValue(el.inputOtherStart, '');
+    setTimeFieldValue(el.inputOtherEnd, '');
+    renderEntryChips();
+    renderWorkPreview();
+    showToast(`기타 구간 ${start}~${end} (${res.minutes}분) 추가됨`);
+  }
+
   function addOtherEntry(minutes) {
     const val = Math.floor(Number(minutes));
     if (!Number.isFinite(val) || val <= 0) {
@@ -2515,6 +2807,32 @@
       pendingBreakStart = startVal;
     }
 
+    const otherStartVal = getTimeFieldValue(el.inputOtherStart);
+    const otherEndVal = getTimeFieldValue(el.inputOtherEnd);
+    let pendingOtherStart = '';
+
+    if (otherStartVal && otherEndVal) {
+      const res = computeBreakInterval(otherStartVal, otherEndVal, el.inputNextDay.checked);
+      if (!res.valid) {
+        showToast(
+          res.reason === 'zero'
+            ? '기타 시작과 종료 시간이 같습니다.'
+            : '기타 종료 시간이 시작 시간보다 빠릅니다.',
+          'warn',
+          2400
+        );
+        return;
+      }
+      draftOthers.push({ start: otherStartVal, end: otherEndVal, minutes: res.minutes });
+      setTimeFieldValue(el.inputOtherStart, '');
+      setTimeFieldValue(el.inputOtherEnd, '');
+    } else if (!otherStartVal && otherEndVal) {
+      showToast('기타 시작 시간을 함께 입력해 주세요.', 'warn', 2200);
+      return;
+    } else if (otherStartVal && !otherEndVal) {
+      pendingOtherStart = otherStartVal;
+    }
+
     const pendingOther = getPendingMinutes(el.inputOtherMinutes);
     if (pendingOther !== null) {
       draftOthers.push(pendingOther);
@@ -2540,8 +2858,9 @@
     }
 
     const finalBreaks = JSON.parse(JSON.stringify(draftBreaks));
+    const finalOthers = JSON.parse(JSON.stringify(draftOthers));
 
-    if (!clockIn && !clockOut && finalBreaks.length === 0 && draftOthers.length === 0 && !pendingBreakStart && !leave) {
+    if (!clockIn && !clockOut && finalBreaks.length === 0 && finalOthers.length === 0 && !pendingBreakStart && !pendingOtherStart && !leave) {
       delete state.records[selectedDateKey];
       saveState();
       renderAll();
@@ -2554,8 +2873,9 @@
       clockOut,
       nextDay,
       breaks: finalBreaks,
-      others: [...draftOthers],
+      others: finalOthers,
       pendingBreakStart,
+      pendingOtherStart,
       leave
     };
 
@@ -2568,9 +2888,9 @@
     if (calc.isHalfLeave && calc.hasCompletedWork && calc.isUnderHalfTarget) {
       showHalfLeaveUnder4hAlert(calc.actualWorkMinutes);
     } else if (calc.negativeClamped) {
-      showToast('휴식·기타 시간이 체류 시간을 초과하여 0분으로 저장되었습니다.', 'warn', 2500);
+      showToast('휴식 시간이 체류 시간을 초과하여 0분으로 저장되었습니다.', 'warn', 2500);
     } else if (calc.deductionExceeded) {
-      showToast(`휴식+기타 ${calc.minDeductionRule}분 초과로 ${calc.effectiveDeduction}분이 차감되었습니다.`, 'warn', 2400);
+      showToast(`휴식 ${calc.minDeductionRule}분 초과로 ${calc.effectiveDeduction}분이 차감되었습니다.`, 'warn', 2400);
     } else {
       showToast('업무 시간이 저장되었습니다.');
     }
@@ -2588,6 +2908,7 @@
       breaks: [],
       others: [],
       pendingBreakStart: '',
+      pendingOtherStart: '',
       leave: ''
     };
 
@@ -2597,8 +2918,9 @@
       clockOut: saved.clockOut || '',
       nextDay: Boolean(saved.nextDay),
       breaks: Array.isArray(saved.breaks) ? JSON.parse(JSON.stringify(saved.breaks)) : [],
-      others: Array.isArray(saved.others) ? [...saved.others] : [],
+      others: Array.isArray(saved.others) ? JSON.parse(JSON.stringify(saved.others)) : [],
       pendingBreakStart: saved.pendingBreakStart || '',
+      pendingOtherStart: saved.pendingOtherStart || '',
       leave: saved.leave || ''
     };
 
@@ -2607,24 +2929,36 @@
       const draftOut = getTimeFieldValue(el.inputClockOut);
       const draftNext = el.inputNextDay.checked;
       const pendingBreak = getPendingBreakEntry();
+      const pendingOtherInterval = getPendingOtherIntervalEntry();
       const pendingOther = getPendingMinutes(el.inputOtherMinutes);
       const mergedBreaks = JSON.parse(JSON.stringify(draftBreaks));
       if (pendingBreak && !pendingBreak.invalid) {
         mergedBreaks.push(pendingBreak.entry);
       }
-      const mergedOthers = pendingOther !== null ? [...draftOthers, pendingOther] : [...draftOthers];
+      const mergedOthers = JSON.parse(JSON.stringify(draftOthers));
+      if (pendingOtherInterval && !pendingOtherInterval.invalid) {
+        mergedOthers.push(pendingOtherInterval.entry);
+      }
+      if (pendingOther !== null) {
+        mergedOthers.push(pendingOther);
+      }
       const draftPendingStart =
         getTimeFieldValue(el.inputBreakStart) && !getTimeFieldValue(el.inputBreakEnd)
           ? getTimeFieldValue(el.inputBreakStart)
           : '';
+      const draftPendingOtherStart =
+        getTimeFieldValue(el.inputOtherStart) && !getTimeFieldValue(el.inputOtherEnd)
+          ? getTimeFieldValue(el.inputOtherStart)
+          : '';
 
-      if (draftIn || draftOut || mergedBreaks.length > 0 || mergedOthers.length > 0 || draftPendingStart) {
+      if (draftIn || draftOut || mergedBreaks.length > 0 || mergedOthers.length > 0 || draftPendingStart || draftPendingOtherStart) {
         existing.clockIn = draftIn;
         existing.clockOut = draftOut;
         existing.nextDay = draftNext;
         existing.breaks = mergedBreaks;
         existing.others = mergedOthers;
         existing.pendingBreakStart = draftPendingStart;
+        existing.pendingOtherStart = draftPendingOtherStart;
       }
     }
 
@@ -2637,7 +2971,8 @@
         !existing.clockOut &&
         existing.breaks.length === 0 &&
         existing.others.length === 0 &&
-        !existing.pendingBreakStart
+        !existing.pendingBreakStart &&
+        !existing.pendingOtherStart
       ) {
         delete state.records[selectedDateKey];
       } else {
@@ -2709,7 +3044,7 @@
         mandatoryInfo.leaveDeductionHours
       ],
       [],
-      ['날짜', '요일', '휴가', '출근', '퇴근', '휴식 내역', '적용 공제(분)', '기타(분)', '실제 업무 시간(분)', '실제 업무 시간']
+      ['날짜', '요일', '휴가', '출근', '퇴근', '휴식 내역', '적용 휴식(분)', '외근 및 기타(근무 시간 인정, 분)', '실제 업무 시간(분)', '실제 업무 시간']
     ];
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -3037,13 +3372,13 @@
       lastBreakFocusToastAt = now;
       const rec = state.records[selectedDateKey] || {};
       if (isHalfDayLeave(rec.leave || '')) {
-        showToast('반차일은 입력한 휴식·기타 시간만 차감됩니다.', 'info', 2000);
+        showToast('반차일은 입력한 휴식 시간만 차감됩니다.', 'info', 2000);
       } else {
         showToast('9h 미만 최소 30분, 9h 이상 최소 60분 휴식이 적용됩니다.', 'info', 2000);
       }
     };
 
-    [el.inputClockIn, el.inputClockOut, el.inputBreakStart, el.inputBreakEnd].forEach((trigger) => {
+    [el.inputClockIn, el.inputClockOut, el.inputBreakStart, el.inputBreakEnd, el.inputOtherStart, el.inputOtherEnd].forEach((trigger) => {
       if (!trigger) return;
       trigger.addEventListener('click', () => {
         if (trigger === el.inputBreakStart || trigger === el.inputBreakEnd) {
@@ -3170,8 +3505,11 @@
       input.addEventListener('change', renderWorkPreview);
     });
 
-    // Add break interval / other entries
+    // Add break interval / other interval & minute entries
     el.btnAddBreak.addEventListener('click', addBreakIntervalEntry);
+    if (el.btnAddOtherInterval) {
+      el.btnAddOtherInterval.addEventListener('click', addOtherIntervalEntry);
+    }
     el.btnAddOther.addEventListener('click', () => addOtherEntry(el.inputOtherMinutes.value));
     el.inputOtherMinutes.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {

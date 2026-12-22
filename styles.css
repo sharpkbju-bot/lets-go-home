@@ -521,6 +521,7 @@ html, body {
 .inline-input-wrap {
   display: flex;
   align-items: baseline;
+  justify-content: flex-end;
   gap: 4px;
 }
 
@@ -534,6 +535,7 @@ html, body {
   font-size: 0.98rem;
   font-weight: 600;
   font-family: inherit;
+  text-align: right;
 }
 
 .inline-input::placeholder {
@@ -542,7 +544,15 @@ html, body {
 }
 
 .num-input {
-  text-align: left;
+  text-align: right;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.num-input::-webkit-inner-spin-button,
+.num-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .input-suffix {
@@ -1129,6 +1139,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
 }
 
 .form-label-row label,
@@ -1136,6 +1147,23 @@ html, body {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.form-label-row label.stacked-field-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.label-sub-line {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 .mini-now-btn {
@@ -1755,16 +1783,35 @@ html, body {
   gap: 6px;
 }
 
+.df-header-stacked {
+  align-items: flex-start;
+}
+
+.df-header-stacked .df-dot {
+  margin-top: 4px;
+}
+
 .df-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .df-label {
-  font-size: 0.78rem;
+  font-size: clamp(0.68rem, 2.8vw, 0.76rem);
   font-weight: 600;
   color: var(--text-secondary);
+  line-height: 1.25;
+  word-break: keep-all;
+}
+
+.df-label-sub {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  line-height: 1.25;
 }
 
 .df-value {
@@ -2853,16 +2900,21 @@ html, body {
 
 /* Enlarged "현재" Button */
 .mini-now-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: clamp(66px, 54%, 96px);
   border: 1px solid rgba(43, 198, 224, 0.45);
   background: rgba(43, 198, 224, 0.24);
   color: #c4f7ff;
   font-size: 0.78rem;
   font-weight: 700;
-  padding: 5px 12px;
-  min-height: 28px;
+  padding: 5px 16px;
+  min-height: 30px;
   border-radius: 9px;
   cursor: pointer;
   font-family: inherit;
+  white-space: nowrap;
   transition: transform 0.12s ease, background 0.16s ease, border-color 0.16s ease;
 }
 
@@ -2965,6 +3017,16 @@ html, body {
   height: 34px;
   padding: 0 12px;
   font-size: 0.76rem;
+}
+
+.other-minutes-row {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+:root[data-color-mode="light"] .other-minutes-row {
+  border-top-color: var(--border-subtle);
 }
 
 .preview-line-main {
