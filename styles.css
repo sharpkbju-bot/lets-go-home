@@ -1630,6 +1630,7 @@ html, body {
   font-size: 1rem;
   font-weight: 800;
   color: var(--text-primary);
+  text-align: right;
 }
 
 .leave-stat-box.is-leave-ok .leave-stat-value {
