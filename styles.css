@@ -532,18 +532,22 @@ html, body {
   border: none;
   outline: none;
   color: #ffffff;
-  font-size: 0.98rem;
-  font-weight: 600;
+  font-size: 1.28rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   font-family: inherit;
   text-align: right;
 }
 
 .inline-input::placeholder {
   color: rgba(255, 255, 255, 0.35);
-  font-weight: 400;
+  font-weight: 500;
 }
 
 .num-input {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
   text-align: right;
   -moz-appearance: textfield;
   appearance: textfield;
@@ -556,8 +560,8 @@ html, body {
 }
 
 .input-suffix {
-  font-size: 0.86rem;
-  font-weight: 500;
+  font-size: 0.9rem;
+  font-weight: 600;
   color: var(--text-secondary);
   flex-shrink: 0;
 }
