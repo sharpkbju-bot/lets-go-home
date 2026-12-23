@@ -47,6 +47,13 @@
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
               </svg>
             </button>
+            <button type="button" id="btnOpenHelp" class="icon-btn" aria-label="앱 사용법 도움말" title="도움말">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+                <line x1="12" y1="17" x2="12.01" y2="17"/>
+              </svg>
+            </button>
           </div>
           <span class="version-pill" aria-label="앱 버전 2.50">v2.50</span>
         </div>
@@ -729,6 +736,163 @@
         <p id="workAlertSub" class="work-alert-sub">반차일은 출근 후 최소 4시간 근로가 필요합니다.</p>
         <div id="workAlertDetail" class="work-alert-detail-pill">현재 근로 시간: 0시간 0분</div>
         <button type="button" id="btnConfirmWorkAlert" class="btn-primary-save full-width" data-close-modal="workAlertModal">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- App Usage Help Modal -->
+  <div id="helpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+    <div class="modal-card help-modal-card">
+      <div class="modal-header">
+        <h2 id="helpModalTitle">📖 앱 사용법 도움말</h2>
+        <button type="button" class="modal-close" data-close-modal="helpModal" aria-label="닫기">&times;</button>
+      </div>
+
+      <div class="help-tab-bar" role="tablist" aria-label="도움말 항목">
+        <button type="button" class="help-tab-btn active" role="tab" aria-selected="true" data-help-tab="basic">기본 사용</button>
+        <button type="button" class="help-tab-btn" role="tab" aria-selected="false" data-help-tab="calc">시간 계산</button>
+        <button type="button" class="help-tab-btn" role="tab" aria-selected="false" data-help-tab="leave">휴가·연차</button>
+        <button type="button" class="help-tab-btn" role="tab" aria-selected="false" data-help-tab="tips">백업·팁</button>
+      </div>
+
+      <div id="helpModalBody" class="modal-body help-modal-body">
+        <!-- Tab 1: 기본 사용 -->
+        <div class="help-tab-panel" data-help-panel="basic" role="tabpanel">
+          <div class="help-card">
+            <h3>1. 기본 정보 &amp; 의무 근로 시간</h3>
+            <ul class="help-list">
+              <li>상단 <strong>Worker</strong> 칸에 이름을 입력할 수 있습니다.</li>
+              <li><strong>의무 근로 시간</strong>은 매월 주말·법정공휴일·대체공휴일·근로자의 날을 제외한 평일 기준과 월 법정 기준 중 작은 값으로 자동 계산됩니다.</li>
+              <li>직접 숫자를 수정하면 '의무 근로 시간' 옆에 <strong>자동복원</strong> 버튼이 나타나며, 누르면 언제든 자동 계산값으로 되돌릴 수 있습니다.</li>
+            </ul>
+          </div>
+
+          <div class="help-card">
+            <h3>2. 출·퇴근 및 근무 기록 입력</h3>
+            <ol class="help-list help-ol">
+              <li>캘린더에서 기록할 <strong>날짜를 선택</strong>합니다.</li>
+              <li>하단 패널에서 <strong>💼 업무</strong> 또는 <strong>🌴 휴가</strong>를 탭합니다.</li>
+              <li>시간 칸을 눌러 중앙 시간 입력창에서 시·분을 고르거나, <strong>현재</strong> 버튼으로 지금 시각을 바로 입력합니다.</li>
+              <li>자정(00:00) 이후 퇴근한 경우 <strong>익일 퇴근</strong>을 체크하세요.</li>
+              <li>입력을 마친 뒤 <strong>저장하기</strong>를 누르면 캘린더와 월간 통계에 즉시 반영됩니다.</li>
+            </ol>
+          </div>
+
+          <div class="help-card">
+            <h3>3. 캘린더 색상 안내</h3>
+            <div class="help-legend-grid">
+              <div class="help-legend-row"><i class="dot dot-over"></i><span><strong>초록</strong> : 기준 시간 초과 (일반 8h / 반차 4h)</span></div>
+              <div class="help-legend-row"><i class="dot dot-exact"></i><span><strong>하늘</strong> : 기준 시간 정확히 일치</span></div>
+              <div class="help-legend-row"><i class="dot dot-under"></i><span><strong>분홍</strong> : 기준 시간 미만</span></div>
+              <div class="help-legend-row"><i class="dot dot-leave"></i><span><strong>보라</strong> : 종일 휴가 (연차·공가·특별 휴가)</span></div>
+              <div class="help-legend-row"><i class="dot dot-half"></i><span><strong>주황 테두리</strong> : 오전·오후 반차 적용일</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: 시간 계산 -->
+        <div class="help-tab-panel hidden" data-help-panel="calc" role="tabpanel">
+          <div class="help-card">
+            <h3>⏰ 출근 시간 자동 보정</h3>
+            <p class="help-text">오전 <strong>08:00 이전</strong>에 출근 시간을 입력하면 근무 기준에 따라 자동으로 <strong>08:00</strong>으로 세팅되어 계산됩니다.</p>
+          </div>
+
+          <div class="help-card">
+            <h3>☕ 휴식 시간 공제 규칙</h3>
+            <ul class="help-list">
+              <li><strong>일반 근무일</strong>: 총 체류 시간이 <strong>9시간 미만</strong>이면 최소 <strong>30분</strong>, <strong>9시간 이상</strong>이면 최소 <strong>60분</strong>이 공제됩니다. (입력한 휴식이 최소 기준보다 많으면 입력값 그대로 공제)</li>
+              <li><strong>다건 합산</strong>: 휴식 시작·종료를 입력하고 <strong>+ 구간 추가</strong>를 눌러 여러 번의 휴식을 누적할 수 있습니다.</li>
+              <li><strong>반차일</strong>: 30/60분 강제 공제 없이 <strong>입력한 휴식 시간만</strong> 차감됩니다.</li>
+            </ul>
+          </div>
+
+          <div class="help-card">
+            <h3>🚗 외근 및 기타 (근무 시간 인정)</h3>
+            <ul class="help-list">
+              <li><strong>중복 합산 방지</strong>: 출근~퇴근 사이에 입력한 외근 구간은 이미 체류 시간에 포함되어 있어 이중 합산되지 않으며 기록만 유지됩니다.</li>
+              <li><strong>자동 합산</strong>: 출근 전·퇴근 후 외부 업무 구간이나 <strong>분 직접 입력(+10/+15/+30분)</strong>은 체류 시간에 추가 합산됩니다.</li>
+              <li><strong>종일 외근·출장</strong>: 출·퇴근 없이 외근 시간만 입력하면 9시간 이상 기준(최소 휴식 60분 공제)이 적용됩니다.</li>
+            </ul>
+          </div>
+
+          <div class="help-card">
+            <h3>🏠 예상 퇴근 시각</h3>
+            <p class="help-text"><strong>출근 시간만 입력</strong>해 두면 오늘 기준 근로 시간(일반 8시간 / 반차 4시간)을 채우는 <strong>예상 퇴근 시각</strong>이 하단 업무 시간 카드에 자동으로 안내됩니다.</p>
+          </div>
+        </div>
+
+        <!-- Tab 3: 휴가·연차 -->
+        <div class="help-tab-panel hidden" data-help-panel="leave" role="tabpanel">
+          <div class="help-card">
+            <h3>🌴 휴가 종류별 반영 기준</h3>
+            <div class="help-table">
+              <div class="help-table-row help-table-head">
+                <span>종류</span>
+                <span>의무 근로</span>
+                <span>연차 차감</span>
+              </div>
+              <div class="help-table-row">
+                <strong>연차</strong>
+                <span>-8시간</span>
+                <span>1일</span>
+              </div>
+              <div class="help-table-row">
+                <strong>오전·오후 반차</strong>
+                <span>-4시간</span>
+                <span>0.5일</span>
+              </div>
+              <div class="help-table-row">
+                <strong>공가</strong>
+                <span>-8시간</span>
+                <span>제외 (0일)</span>
+              </div>
+              <div class="help-table-row">
+                <strong>특별 휴가</strong>
+                <span>제외</span>
+                <span>제외 (0일)</span>
+              </div>
+            </div>
+            <p class="help-note">※ 반차일은 실근무를 함께 입력할 수 있으며, 4시간 미만 입력 시 안내 알림이 표시됩니다.</p>
+          </div>
+
+          <div class="help-card">
+            <h3>📊 연차 현황 관리</h3>
+            <ul class="help-list">
+              <li><strong>산정 기준 전환</strong>: 회사 기준에 맞게 <strong>3월~2월</strong> 또는 <strong>1월~12월</strong>을 선택할 수 있습니다.</li>
+              <li><strong>총 연차 / 사용 연차 수정</strong>: 숫자를 직접 입력해 맞출 수 있습니다.</li>
+              <li><strong>보정 자동 유지</strong>: 사용 연차를 직접 수정해도 이후 캘린더에 등록하는 연차·반차가 자동으로 합산되며, <strong>보정 초기화</strong>로 원래 집계로 되돌릴 수 있습니다.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Tab 4: 백업·팁 -->
+        <div class="help-tab-panel hidden" data-help-panel="tips" role="tabpanel">
+          <div class="help-card">
+            <h3>☁️ Google 클라우드 자동 백업</h3>
+            <p class="help-text">상단 <strong>☁️ 클라우드 상태 배지</strong>를 눌러 Google 계정으로 로그인하면 근무·연차·테마 기록이 실시간 자동 백업됩니다. 기기를 바꾸거나 브라우저 데이터를 지워도 로그인만으로 복구됩니다.</p>
+          </div>
+
+          <div class="help-card">
+            <h3>💾 파일 백업 &amp; 엑셀(CSV) 내보내기</h3>
+            <ul class="help-list">
+              <li>좌측 상단 <strong>백업 및 설정(⬇)</strong> 버튼에서 현재 월 기록을 <strong>엑셀(CSV)</strong>로 내려받거나 전체 데이터를 <strong>JSON 파일</strong>로 백업·복원할 수 있습니다.</li>
+              <li>월 기록 초기화 전에도 안전하게 JSON 백업을 먼저 저장할 수 있습니다.</li>
+            </ul>
+          </div>
+
+          <div class="help-card">
+            <h3>🎨 테마 &amp; 스마트폰 앱 설치</h3>
+            <ul class="help-list">
+              <li>좌측 상단 <strong>팔레트 아이콘</strong>에서 밝은 테마 4종·다크 테마 4종 중 원하는 색상을 고를 수 있습니다.</li>
+              <li>우측 상단 <strong>앱 설치</strong> 버튼을 눌러 홈 화면에 추가하면 일반 앱처럼 전체 화면으로 편하게 사용할 수 있습니다.</li>
+              <li>캘린더 상단의 <strong>월 제목</strong>이나 <strong>오늘</strong> 버튼을 누르면 이번 달로 빠르게 돌아옵니다.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="help-modal-footer">
+        <button type="button" class="btn-primary-save full-width" data-close-modal="helpModal">확인</button>
       </div>
     </div>
   </div>

@@ -1305,6 +1305,9 @@
     btnOpenSettings: document.getElementById('btnOpenSettings'),
     btnOpenTheme: document.getElementById('btnOpenTheme'),
     btnRefreshApp: document.getElementById('btnRefreshApp'),
+    btnOpenHelp: document.getElementById('btnOpenHelp'),
+    helpModal: document.getElementById('helpModal'),
+    helpModalBody: document.getElementById('helpModalBody'),
     btnScrollTop: document.getElementById('btnScrollTop'),
     btnExitApp: document.getElementById('btnExitApp'),
     exitModal: document.getElementById('exitModal'),
@@ -3553,6 +3556,34 @@
     // Theme Picker Modal
     el.btnOpenTheme.addEventListener('click', () => openModal('themeModal'));
 
+    // App Usage Help Modal
+    const setActiveHelpTab = (tabId) => {
+      document.querySelectorAll('.help-tab-btn').forEach((btn) => {
+        const isActive = btn.dataset.helpTab === tabId;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+      document.querySelectorAll('.help-tab-panel').forEach((panel) => {
+        panel.classList.toggle('hidden', panel.dataset.helpPanel !== tabId);
+      });
+      if (el.helpModalBody) {
+        el.helpModalBody.scrollTop = 0;
+      }
+    };
+
+    if (el.btnOpenHelp) {
+      el.btnOpenHelp.addEventListener('click', () => {
+        setActiveHelpTab('basic');
+        openModal('helpModal');
+      });
+    }
+
+    document.querySelectorAll('.help-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setActiveHelpTab(btn.dataset.helpTab || 'basic');
+      });
+    });
+
     el.btnRefreshApp.addEventListener('click', async () => {
       el.btnRefreshApp.classList.add('is-spinning');
       try {
@@ -3807,6 +3838,7 @@
     [
       el.installModal,
       el.themeModal,
+      el.helpModal,
       el.settingsModal,
       el.exitModal,
       el.resetConfirmModal,
@@ -3822,8 +3854,12 @@
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && el.timePickerModal && !el.timePickerModal.classList.contains('hidden')) {
-        closeModal('timePickerModal');
+      if (e.key === 'Escape') {
+        if (el.timePickerModal && !el.timePickerModal.classList.contains('hidden')) {
+          closeModal('timePickerModal');
+        } else if (el.helpModal && !el.helpModal.classList.contains('hidden')) {
+          closeModal('helpModal');
+        }
       }
     });
 

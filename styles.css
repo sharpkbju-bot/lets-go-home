@@ -3512,3 +3512,193 @@ html, body {
   border-color: var(--border-subtle);
   color: var(--light-accent-text);
 }
+
+/* App Usage Help Modal */
+.help-modal-card {
+  max-width: 420px;
+  max-height: 86vh;
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.help-tab-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.help-tab-btn {
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-size: clamp(0.7rem, 3vw, 0.77rem);
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.help-tab-btn:active {
+  transform: scale(0.96);
+}
+
+.help-tab-btn.active {
+  background: linear-gradient(135deg, rgba(43, 198, 224, 0.92), rgba(18, 207, 124, 0.88));
+  border-color: transparent;
+  color: #062134;
+  box-shadow: 0 4px 12px rgba(43, 198, 224, 0.28);
+}
+
+.help-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 15px;
+  gap: 10px;
+}
+
+.help-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.help-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.help-card h3 {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.help-text {
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.help-list {
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.help-list strong,
+.help-text strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.help-legend-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.help-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.77rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.help-legend-row strong {
+  color: var(--text-primary);
+}
+
+.help-table {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.help-table-row {
+  display: grid;
+  grid-template-columns: 1.25fr 0.9fr 1fr;
+  align-items: center;
+  padding: 7px 10px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.help-table-row:first-child {
+  border-top: none;
+}
+
+.help-table-head {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.help-table-row strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.help-note {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.help-modal-footer {
+  padding: 10px 15px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+/* Light Mode Overrides for Help Modal */
+:root[data-color-mode="light"] .help-tab-bar {
+  border-bottom-color: var(--border-subtle);
+}
+
+:root[data-color-mode="light"] .help-tab-btn {
+  background: var(--light-input-bg);
+  color: var(--text-secondary);
+  border-color: var(--border-subtle);
+}
+
+:root[data-color-mode="light"] .help-tab-btn.active {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(16, 33, 63, 0.16);
+}
+
+:root[data-color-mode="light"] .help-card {
+  background: var(--light-input-bg);
+  border-color: var(--border-subtle);
+}
+
+:root[data-color-mode="light"] .help-table-head {
+  background: rgba(16, 33, 63, 0.06);
+}
+
+:root[data-color-mode="light"] .help-modal-footer {
+  border-top-color: var(--border-subtle);
+}
