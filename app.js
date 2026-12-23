@@ -1540,6 +1540,7 @@
 
     setTimeFieldValue(triggerEl, valueToSet);
     renderWorkPreview();
+    autoSaveWorkDraft();
 
     if (fieldType === 'clockOut' && valueToSet && !options.skipHalfAlert) {
       checkHalfLeaveUnder4hOnClockOut();
@@ -2334,6 +2335,7 @@
         draftBreaks.splice(idx, 1);
         renderEntryChips();
         renderWorkPreview();
+        autoSaveWorkDraft();
       });
       chip.appendChild(rm);
       el.breakEntryList.appendChild(chip);
@@ -2355,6 +2357,7 @@
         draftOthers.splice(idx, 1);
         renderEntryChips();
         renderWorkPreview();
+        autoSaveWorkDraft();
       });
       chip.appendChild(rm);
       el.otherEntryList.appendChild(chip);
@@ -2739,6 +2742,7 @@
     setTimeFieldValue(el.inputBreakEnd, '');
     renderEntryChips();
     renderWorkPreview();
+    autoSaveWorkDraft();
     showToast(`휴식 구간 ${start}~${end} (${res.minutes}분) 추가됨`);
   }
 
@@ -2766,6 +2770,7 @@
     setTimeFieldValue(el.inputOtherEnd, '');
     renderEntryChips();
     renderWorkPreview();
+    autoSaveWorkDraft();
     showToast(`기타 구간 ${start}~${end} (${res.minutes}분) 추가됨`);
   }
 
@@ -2779,6 +2784,56 @@
     el.inputOtherMinutes.value = '';
     renderEntryChips();
     renderWorkPreview();
+    autoSaveWorkDraft();
+  }
+
+  function autoSaveWorkDraft() {
+    if (!selectedDateKey || draftDateKey !== selectedDateKey) return;
+    const existing = state.records[selectedDateKey] || {};
+    const leave = existing.leave || '';
+    if (isFullDayLeave(leave)) return;
+
+    const draftRec = buildDraftPreviewRecord();
+    const inMin = parseTimeToMinutes(draftRec.clockIn);
+    const outMin = parseTimeToMinutes(draftRec.clockOut);
+    if (inMin !== null && outMin !== null && !draftRec.nextDay && outMin < inMin) {
+      return;
+    }
+
+    const hasAnyData = Boolean(
+      draftRec.clockIn ||
+      draftRec.clockOut ||
+      draftRec.breaks.length > 0 ||
+      draftRec.others.length > 0 ||
+      draftRec.pendingBreakStart ||
+      draftRec.pendingOtherStart ||
+      leave
+    );
+
+    if (!hasAnyData) {
+      if (state.records[selectedDateKey]) {
+        delete state.records[selectedDateKey];
+      } else {
+        return;
+      }
+    } else {
+      state.records[selectedDateKey] = {
+        clockIn: draftRec.clockIn,
+        clockOut: draftRec.clockOut,
+        nextDay: draftRec.nextDay,
+        breaks: draftRec.breaks,
+        others: draftRec.others,
+        pendingBreakStart: draftRec.pendingBreakStart,
+        pendingOtherStart: draftRec.pendingOtherStart,
+        leave
+      };
+    }
+
+    saveState();
+    renderCalendar();
+    renderDateActionPanel();
+    renderInfoCard();
+    renderBackupStatusUI();
   }
 
   function handleSaveWork() {
@@ -3502,10 +3557,16 @@
       }
     });
 
-    // Next-day toggle & Other minutes live preview
+    // Next-day toggle & Other minutes live preview + auto-save
     [el.inputNextDay, el.inputOtherMinutes].forEach((input) => {
-      input.addEventListener('input', renderWorkPreview);
-      input.addEventListener('change', renderWorkPreview);
+      input.addEventListener('input', () => {
+        renderWorkPreview();
+        autoSaveWorkDraft();
+      });
+      input.addEventListener('change', () => {
+        renderWorkPreview();
+        autoSaveWorkDraft();
+      });
     });
 
     // Add break interval / other interval & minute entries
@@ -3603,6 +3664,7 @@
 
     el.btnExitApp.addEventListener('click', () => openModal('exitModal'));
     el.btnConfirmExit.addEventListener('click', () => {
+      autoSaveWorkDraft();
       saveState();
       closeModal('exitModal');
       el.exitedScreen.classList.remove('hidden');
@@ -3785,8 +3847,15 @@
         renderAll();
       }
     };
+    window.addEventListener('pagehide', () => {
+      autoSaveWorkDraft();
+    });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') checkMonthRollover();
+      if (document.visibilityState === 'hidden') {
+        autoSaveWorkDraft();
+      } else if (document.visibilityState === 'visible') {
+        checkMonthRollover();
+      }
     });
     setInterval(checkMonthRollover, 60 * 1000);
 
