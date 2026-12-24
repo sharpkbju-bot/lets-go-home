@@ -1609,8 +1609,10 @@ html, body {
   outline: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 1rem;
+  font-size: 1.38rem;
   font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
   font-family: inherit;
   text-align: right;
   -moz-appearance: textfield;
@@ -1624,15 +1626,17 @@ html, body {
 }
 
 .leave-unit {
-  font-size: 0.78rem;
+  font-size: 0.86rem;
   font-weight: 600;
   color: var(--text-secondary);
   flex-shrink: 0;
 }
 
 .leave-stat-value {
-  font-size: 1rem;
+  font-size: 1.38rem;
   font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   text-align: right;
 }
@@ -1830,8 +1834,11 @@ html, body {
 }
 
 .df-value {
-  font-size: 1.12rem;
+  font-size: 1.42rem;
   font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
   color: #ffffff;
 }
 
