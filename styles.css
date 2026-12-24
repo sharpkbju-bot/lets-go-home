@@ -532,7 +532,7 @@ html, body {
   border: none;
   outline: none;
   color: #ffffff;
-  font-size: 1.28rem;
+  font-size: 1.42rem;
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: -0.01em;
@@ -546,7 +546,7 @@ html, body {
 }
 
 .num-input {
-  font-size: 1.35rem;
+  font-size: 1.42rem;
   font-variant-numeric: tabular-nums;
   text-align: right;
   -moz-appearance: textfield;
@@ -1609,7 +1609,7 @@ html, body {
   outline: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 1.38rem;
+  font-size: 1.42rem;
   font-weight: 800;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
@@ -1633,7 +1633,7 @@ html, body {
 }
 
 .leave-stat-value {
-  font-size: 1.38rem;
+  font-size: 1.42rem;
   font-weight: 800;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
