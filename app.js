@@ -1069,12 +1069,55 @@
     return total;
   }
 
+  function getLeaveDeductionCategory(leave) {
+    if (!leave) return '';
+    if (leave === '오전 반차' || leave === '오후 반차' || leave === '반차') return '반차';
+    if (leave === '연차') return '연차';
+    if (leave === '공가') return '공가';
+    return leave;
+  }
+
+  function getMonthLeaveDeductionBreakdown(year, monthIndex) {
+    const prefix = `${year}-${pad2(monthIndex + 1)}-`;
+    const byCategory = new Map();
+    Object.keys(state.records).forEach((dateKey) => {
+      if (!dateKey.startsWith(prefix)) return;
+      const rec = state.records[dateKey];
+      if (!rec || !rec.leave) return;
+      const mins = LEAVE_MANDATORY_DEDUCTION_MINUTES[rec.leave] || 0;
+      if (mins <= 0) return;
+      const category = getLeaveDeductionCategory(rec.leave);
+      byCategory.set(category, (byCategory.get(category) || 0) + mins);
+    });
+
+    const preferredOrder = ['연차', '반차', '공가', '휴가'];
+    const orderedKeys = [
+      ...preferredOrder.filter((k) => byCategory.has(k)),
+      ...[...byCategory.keys()].filter((k) => !preferredOrder.includes(k))
+    ];
+
+    return orderedKeys.map((label) => {
+      const minutes = byCategory.get(label);
+      return {
+        label,
+        minutes,
+        hours: Math.round((minutes / 60) * 10) / 10
+      };
+    });
+  }
+
+  function formatLeaveDeductionSummary(breakdown) {
+    if (!Array.isArray(breakdown) || breakdown.length === 0) return '';
+    return breakdown.map((item) => `${item.label} ${item.hours}h`).join(' · ');
+  }
+
   function getEffectiveMandatoryInfo(year, monthIndex) {
     const mk = toMonthKey(year, monthIndex);
     const auto = computeAutoMandatoryHours(year, monthIndex);
     const isManual = Boolean(state.mandatoryManualByMonth && state.mandatoryManualByMonth[mk]);
     const baseHours = getBaseMandatoryHours(year, monthIndex);
     const leaveDeductionMinutes = getMonthLeaveDeductionMinutes(year, monthIndex);
+    const leaveDeductionBreakdown = getMonthLeaveDeductionBreakdown(year, monthIndex);
     const effectiveMinutes = Math.max(0, baseHours * 60 - leaveDeductionMinutes);
     const effectiveHours = Math.round((effectiveMinutes / 60) * 10) / 10;
 
@@ -1085,6 +1128,8 @@
       baseHours,
       leaveDeductionMinutes,
       leaveDeductionHours: Math.round((leaveDeductionMinutes / 60) * 10) / 10,
+      leaveDeductionBreakdown,
+      leaveDeductionSummary: formatLeaveDeductionSummary(leaveDeductionBreakdown),
       effectiveMinutes,
       effectiveHours
     };
@@ -2061,13 +2106,17 @@
     }
 
     if (el.mandatorySubMeta) {
+      let metaText = '';
       if (info.leaveDeductionMinutes > 0) {
-        el.mandatorySubMeta.textContent = `기본 ${info.baseHours}h - 휴가 ${info.leaveDeductionHours}h`;
+        const deductLabel = info.leaveDeductionSummary || `휴가 ${info.leaveDeductionHours}h`;
+        metaText = `기본 ${info.baseHours}h - ${deductLabel}`;
       } else if (info.isManual) {
-        el.mandatorySubMeta.textContent = `수동 (자동 ${info.auto.recommendedHours}h)`;
+        metaText = `수동 (자동 ${info.auto.recommendedHours}h)`;
       } else {
-        el.mandatorySubMeta.textContent = `자동 · 평일 ${info.auto.weekdayWorkDays}일 (min ${info.auto.hoursA}/${info.auto.hoursB})`;
+        metaText = `자동 · 평일 ${info.auto.weekdayWorkDays}일 (min ${info.auto.hoursA}/${info.auto.hoursB})`;
       }
+      el.mandatorySubMeta.textContent = metaText;
+      el.mandatorySubMeta.title = metaText;
     }
   }
 
@@ -2704,8 +2753,23 @@
 
   // ---------- Interaction Handlers ----------
 
+  function scrollToDailyWorkArea() {
+    const target = el.todayHighlightCard;
+    if (!target) return;
+    requestAnimationFrame(() => {
+      const rect = target.getBoundingClientRect();
+      const targetTop = Math.max(0, rect.top + window.scrollY - 16);
+      if (typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: targetTop, behavior: 'smooth' });
+      } else if (typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+
   function handleDateClick(dateKey) {
-    if (selectedDateKey === dateKey) {
+    const isNewlySelected = selectedDateKey !== dateKey;
+    if (!isNewlySelected) {
       selectedDateKey = null;
       activeColumn = null;
     } else {
@@ -2716,6 +2780,9 @@
     renderCalendar();
     renderDateActionPanel();
     renderInfoCard();
+    if (isNewlySelected) {
+      scrollToDailyWorkArea();
+    }
   }
 
   function addBreakIntervalEntry() {
