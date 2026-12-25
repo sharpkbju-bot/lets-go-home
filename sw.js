@@ -1,8 +1,8 @@
-const CACHE_NAME = 'lets-go-home-v2.50-r21';
+const CACHE_NAME = 'lets-go-home-v2.50-r23';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.50-r21',
+  './styles.css?v=2.50-r23',
   './firebase-config.js',
   './cloud.js',
   './app.js?v=2.50-r21',
