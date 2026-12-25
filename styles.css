@@ -1656,6 +1656,10 @@ html, body {
 }
 
 /* Daily Highlight Card (Echoing reference bottom list cards) */
+.info-section {
+  scroll-margin-top: 10px;
+}
+
 .today-highlight-card {
   display: flex;
   align-items: center;

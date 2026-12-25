@@ -1,11 +1,11 @@
-const CACHE_NAME = 'lets-go-home-v2.50-r20';
+const CACHE_NAME = 'lets-go-home-v2.50-r21';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
+  './styles.css?v=2.50-r21',
   './firebase-config.js',
   './cloud.js',
-  './app.js',
+  './app.js?v=2.50-r21',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -42,7 +42,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const copy = response.clone();

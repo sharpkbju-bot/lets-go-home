@@ -1306,6 +1306,7 @@
     dailyDateNum: document.getElementById('dailyDateNum'),
     dailyDayWeek: document.getElementById('dailyDayWeek'),
     todayHighlightCard: document.querySelector('.today-highlight-card'),
+    infoSection: document.querySelector('.info-section'),
     dailyWorkTitle: document.getElementById('dailyWorkTitle'),
     dailyLeaveTag: document.getElementById('dailyLeaveTag'),
     statTodayWork: document.getElementById('statTodayWork'),
@@ -2757,7 +2758,7 @@
   let dailyScrollFallbackTimer = null;
 
   function scrollToDailyWorkArea() {
-    const target = el.todayHighlightCard;
+    const target = el.infoSection || el.todayHighlightCard;
     if (!target) return;
 
     if (dailyScrollTimer) clearTimeout(dailyScrollTimer);
@@ -2770,29 +2771,40 @@
     const getScrollY = () =>
       window.scrollY || window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
 
-    dailyScrollTimer = setTimeout(() => {
-      const beforeY = getScrollY();
-      const rect = target.getBoundingClientRect();
-      const targetTop = Math.max(0, Math.round(rect.top + beforeY - 16));
+    const calcTargetTop = () => Math.max(0, Math.round(target.getBoundingClientRect().top + getScrollY() - 10));
 
+    // 1) 모바일 사용자 제스처(click) 안에서 즉시 스크롤 시작
+    const initialTop = calcTargetTop();
+    if (typeof target.scrollIntoView === 'function') {
       try {
-        window.scrollTo({ top: targetTop, behavior: 'smooth' });
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (err) {
-        window.scrollTo(0, targetTop);
+        target.scrollIntoView(true);
       }
+    } else {
+      window.scrollTo(0, initialTop);
+    }
 
-      // 모바일 웹뷰/저전력 모드 등에서 smooth 스크롤이 무시된 경우 자동 보정
-      dailyScrollFallbackTimer = setTimeout(() => {
-        const afterY = getScrollY();
-        if (Math.abs(afterY - beforeY) < 4 && Math.abs(targetTop - beforeY) > 20) {
-          if (typeof target.scrollIntoView === 'function') {
-            target.scrollIntoView({ behavior: 'auto', block: 'start' });
-          } else {
-            window.scrollTo(0, targetTop);
-          }
+    // 2) 패널 열림 애니메이션 반영 후 정밀 위치 보정
+    dailyScrollTimer = setTimeout(() => {
+      const rectTop = target.getBoundingClientRect().top;
+      if (Math.abs(rectTop - 10) > 24) {
+        const refinedTop = calcTargetTop();
+        try {
+          window.scrollTo({ top: refinedTop, behavior: 'smooth' });
+        } catch (err) {
+          window.scrollTo(0, refinedTop);
         }
-      }, 220);
-    }, 80);
+      }
+    }, 120);
+
+    // 3) smooth 스크롤이 차단된 모바일 환경 최종 즉시 보정
+    dailyScrollFallbackTimer = setTimeout(() => {
+      const rectTop = target.getBoundingClientRect().top;
+      if (rectTop > 80 || rectTop < -80) {
+        window.scrollTo(0, calcTargetTop());
+      }
+    }, 340);
   }
 
   function handleDateClick(dateKey) {
