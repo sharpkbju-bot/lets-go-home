@@ -1660,6 +1660,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 14px;
+  scroll-margin-top: 16px;
   padding: 14px 16px;
   border-radius: var(--radius-lg);
   background: var(--today-card-bg);

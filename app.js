@@ -2753,18 +2753,46 @@
 
   // ---------- Interaction Handlers ----------
 
+  let dailyScrollTimer = null;
+  let dailyScrollFallbackTimer = null;
+
   function scrollToDailyWorkArea() {
     const target = el.todayHighlightCard;
     if (!target) return;
-    requestAnimationFrame(() => {
+
+    if (dailyScrollTimer) clearTimeout(dailyScrollTimer);
+    if (dailyScrollFallbackTimer) clearTimeout(dailyScrollFallbackTimer);
+
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    const getScrollY = () =>
+      window.scrollY || window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
+
+    dailyScrollTimer = setTimeout(() => {
+      const beforeY = getScrollY();
       const rect = target.getBoundingClientRect();
-      const targetTop = Math.max(0, rect.top + window.scrollY - 16);
-      if (typeof window.scrollTo === 'function') {
+      const targetTop = Math.max(0, Math.round(rect.top + beforeY - 16));
+
+      try {
         window.scrollTo({ top: targetTop, behavior: 'smooth' });
-      } else if (typeof target.scrollIntoView === 'function') {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (err) {
+        window.scrollTo(0, targetTop);
       }
-    });
+
+      // 모바일 웹뷰/저전력 모드 등에서 smooth 스크롤이 무시된 경우 자동 보정
+      dailyScrollFallbackTimer = setTimeout(() => {
+        const afterY = getScrollY();
+        if (Math.abs(afterY - beforeY) < 4 && Math.abs(targetTop - beforeY) > 20) {
+          if (typeof target.scrollIntoView === 'function') {
+            target.scrollIntoView({ behavior: 'auto', block: 'start' });
+          } else {
+            window.scrollTo(0, targetTop);
+          }
+        }
+      }, 220);
+    }, 80);
   }
 
   function handleDateClick(dateKey) {
